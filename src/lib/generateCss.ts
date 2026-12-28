@@ -18,12 +18,12 @@ import {
  * 実DOM準拠の前提（NAS `season_6/悪手率_蛇王/asset/streamkit_css/` の実証済みCSSが正）:
  * - アバターは `<img>` 自身。発話中はその img に `Voice_avatarSpeaking__`（ハッシュ付き）クラスが付く。
  *   → セレクタは `[class*="Voice_..."]` の前方一致で Streamkit 更新に耐える。
- * - 画像URL は `avatars/<userId>` を含む → `img[src*="avatars/<id>"]` で人を特定する。
+ * - 画像URL は `avatars/<userId>/<hash>.jpg` → `img[src*="avatars/<id>/"]` で人を特定する（{@link avatarImg}）。
  * - 立ち絵画像は data URI で `:root` のカスタムプロパティに埋め込む（外部ホスト不要・CSP回避・失効なし）。
  *
  * 2つの描画方式:
  * - 常時表示（standalone）: `body::after` 1要素だけで描画。通話に居ても居なくても同じ位置に出る。
- *   発話は `body:has(img[src*="avatars/<id>"][class*="Voice_avatarSpeaking__"])::after` で検知。**1人=1ソース。**
+ *   発話は `body:has(img[src*="avatars/<id>/"][class*="Voice_avatarSpeaking__"])::after` で検知。**1人=1ソース。**
  * - まとめ（combined）: Streamkit の実 img を人ごとに `content` 差し替え。1ソースに複数人を出せるが通話中のみ表示。
  *
  * 「話すときの動き」は 枠(outline) / 点滅(blink) / ぴょこぴょこ(bounce) を個別に on/off。
@@ -49,9 +49,38 @@ function cssUrl(rawUrl: string): string {
   return `url("${escaped}")`
 }
 
+/**
+ * CSS の変数（カスタムプロパティ）に入れて `var()` で使える値の長さの上限（文字数）。
+ *
+ * Chromium は `var()` を展開した結果がこれを超えると宣言ごと無効にする（`kMaxVariableBytes`）ため、
+ * 大きい画像を変数に入れると立ち絵が黙って消える。`url("…")` を直接書けばこの上限は掛からない。
+ */
+export const MAX_CSS_VARIABLE_CHARS = 2097152
+
+/** 画像が大きすぎて変数に入れられないか。 */
+function isTooLargeForVariable(rawUrl: string): boolean {
+  return cssUrl(rawUrl).length > MAX_CSS_VARIABLE_CHARS
+}
+
+/** 画像を使う側に書く値。普段は `:root` の変数、変数に入らない大きさなら `url("…")` を直接書く。 */
+function imageValue(kind: 'stand' | 'mouth', user: TachieUser): string {
+  const rawUrl = kind === 'stand' ? user.imageUrl : (user.mouthImageUrl ?? '')
+  return isTooLargeForVariable(rawUrl) ? cssUrl(rawUrl) : `var(--img-${kind}-url-${safeId(user.id)})`
+}
+
 /** カスタムプロパティ名に使えるよう ID を数字だけに正規化する。 */
 function safeId(id: string): string {
   return id.replace(/[^0-9]/g, '')
+}
+
+/**
+ * その人のアバター img を指すセレクタ。
+ *
+ * Streamkit の Voice Widget が組む URL は `https://<CDN>/avatars/<id>/<hash>.jpg`。
+ * ID の直後の `/` まで含めて照合する（含めないと、ID の先頭が同じ別人にも当たる）。
+ */
+function avatarImg(id: string): string {
+  return `img[src*="avatars/${safeId(id)}/"]`
 }
 
 /** 枠・後光の色を安全化する（想定外の値は白に倒して CSS を壊さない）。 */
@@ -312,6 +341,27 @@ export function naturalHandleX(a: AnchorX): number {
   return xSpec(a).natural
 }
 
+/** 名前ラベルの箱の幅(px)。幅指定 > 画像の実サイズ。どちらも無ければ undefined（0 以下は「無い」扱い）。 */
+function nameBoxWidth({ width, imageNaturalWidth }: GenerateOptions): number | undefined {
+  return [width, imageNaturalWidth].find((w) => w != null && w > 0)
+}
+
+/** 名前の設定のうち、立ち絵の幅が決まらないと出力に入らないもの。 */
+export type NameSettingNeedingWidth = 'align' | 'stretch'
+
+/**
+ * 立ち絵の幅が決まらないために**出力に入らなかった**名前の設定（警告に使う）。
+ * - `align`: 行揃え。幅が無いとアンカーの自然な側に寄るので、それと違う側を選んでいるときだけ落ちる。
+ * - `stretch`: 帯の幅「立ち絵の幅いっぱい」。帯は文字幅に縮む。
+ */
+export function droppedNameSettings(options: GenerateOptions): NameSettingNeedingWidth[] {
+  const { nameLabel: label } = options
+  if (!label.show || nameBoxWidth(options) != null) return []
+  const alignDropped = ALIGN_HANDLE[label.align] !== naturalHandleX(resolveAnchors(options).x)
+  const stretchDropped = label.background && label.fit === 'stretch'
+  return [...(alignDropped ? ['align' as const] : []), ...(stretchDropped ? ['stretch' as const] : [])]
+}
+
 /** {@link Placement} の結果。位置宣言と translate 断片。 */
 export interface PositionParts {
   /** `left`/`right`/`top`/`bottom` の宣言（インデント無し・`;` 付き・**横 → 縦**の順）。 */
@@ -362,15 +412,13 @@ function nameBlock(user: TachieUser, options: GenerateOptions, selector = 'body:
   const text = resolveDisplayName(user)
   if (!label.show || text === '') return null
 
-  const { left, bottom, width, hideWhenAway, imageNaturalWidth } = options
+  const { left, bottom, width, hideWhenAway } = options
   const anchors = resolveAnchors(options)
   const font = safeFontFamily(label.fontFamily)
   // 行揃えには箱の幅が要る。幅指定があればそれ、原寸ならアプリ側で測った実サイズを使う。
   // 幅 0 以下は「箱が無い」と同じなので基準に採らない。
-  const explicitWidth = width != null && width > 0 ? width : undefined
-  const measured =
-    explicitWidth == null && imageNaturalWidth != null && imageNaturalWidth > 0
-  const boxWidth = explicitWidth ?? (measured ? imageNaturalWidth : undefined)
+  const boxWidth = nameBoxWidth(options)
+  const measured = boxWidth != null && !(width != null && width > 0)
   // 背景（テロップ帯）を「文字幅」に合わせるモード。帯を縮めるため width を出さず、
   // 立ち絵に対する位置合わせは transform でアンカーする。
   const hug = label.background && label.fit === 'text'
@@ -479,12 +527,20 @@ const KEYFRAMES_BLINK = (suffix = '') => `@keyframes speak-blink${suffix} {
   100% { opacity: 1; }
 }`
 
-const KEYFRAMES_MOUTH = (id: string, suffix = '') => `/* 口パク：話している間だけ立ち絵（口閉じ）と口開き絵を交互に出す。口開き絵は立ち絵と同じ縦横比で用意すること */
-@keyframes speak-mouth${suffix} {
-  0% { background-image: var(--img-stand-url-${id}); }
-  50% { background-image: var(--img-mouth-url-${id}); }
-  100% { background-image: var(--img-stand-url-${id}); }
-}`
+const KEYFRAMES_MOUTH = (user: TachieUser, suffix = '') => {
+  const stand = `background-image: ${imageValue('stand', user)};`
+  // 立ち絵を直接書くときは 0% / 100% を省く。省いた側は要素自身の background-image（＝立ち絵）が使われるので、
+  // 見え方は同じまま、大きい画像を何度も書かずに済む。
+  const standSteps = !isTooLargeForVariable(user.imageUrl)
+  return [
+    `/* 口パク：話している間だけ立ち絵（口閉じ）と口開き絵を交互に出す。口開き絵は立ち絵と同じ縦横比で用意すること */`,
+    `@keyframes speak-mouth${suffix} {`,
+    ...(standSteps ? [`  0% { ${stand} }`] : []),
+    `  50% { background-image: ${imageValue('mouth', user)}; }`,
+    ...(standSteps ? [`  100% { ${stand} }`] : []),
+    `}`,
+  ].join('\n')
+}
 
 /** 有効な演出を列挙する。空（3種すべて off）なら発話演出は出さない＝静止。 */
 function activeEffects(speak: SpeakEffect): Effect[] {
@@ -502,7 +558,7 @@ function animationValue(effects: Effect[], durationMs: number, suffix = ''): str
     .join(',')
 }
 
-/** `:root` の変数ブロック（立ち絵 data URI の埋め込み）。 */
+/** `:root` の変数ブロック（立ち絵 data URI の埋め込み）。変数に入らない大きさの画像は、使う側に直接書く。 */
 function rootBlock(users: TachieUser[], withMouth = false): string {
   const lines = users.flatMap((u) => {
     const id = safeId(u.id)
@@ -510,8 +566,12 @@ function rootBlock(users: TachieUser[], withMouth = false): string {
     const label = u.name ? `  /* ${cssComment(u.name)} (${id}) */` : `  /* ${id} */`
     return [
       label,
-      `  --img-stand-url-${id}: ${cssUrl(u.imageUrl)};`,
-      ...(withMouth && u.mouthImageUrl ? [`  --img-mouth-url-${id}: ${cssUrl(u.mouthImageUrl)};`] : []),
+      ...(isTooLargeForVariable(u.imageUrl)
+        ? [`  /* 立ち絵は画像が大きいため、変数ではなく下のルールに直接書いています */`]
+        : [`  --img-stand-url-${id}: ${cssUrl(u.imageUrl)};`]),
+      ...(withMouth && u.mouthImageUrl && !isTooLargeForVariable(u.mouthImageUrl)
+        ? [`  --img-mouth-url-${id}: ${cssUrl(u.mouthImageUrl)};`]
+        : []),
     ]
   })
   return `:root {\n${lines.join('\n')}\n}`
@@ -558,7 +618,7 @@ export function tachieBoxSize(
 }
 
 function tachieAfterDecls(
-  id: string,
+  standImage: string,
   options: GenerateOptions,
   pos: PositionParts,
   staticTransform: string,
@@ -571,12 +631,12 @@ function tachieAfterDecls(
         `  content: "";`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
         `  display: ${display};`, ...(staticTransform ? [`  transform: ${staticTransform};`] : []),
         `  width: ${box.width}px;`, `  height: ${box.height}px;`,
-        `  background-image: var(--img-stand-url-${id});`, `  background-size: contain;`,
+        `  background-image: ${standImage};`, `  background-size: contain;`,
         `  background-repeat: no-repeat;`, `  background-position: center;`,
         ...(dimWhenQuiet ? [`  filter: brightness(${DIM_BRIGHTNESS_PCT}%);`] : []),
       ]
     : [
-        `  content: var(--img-stand-url-${id});`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
+        `  content: ${standImage};`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
         `  display: ${display};`, ...(staticTransform ? [`  transform: ${staticTransform};`] : []),
         ...(width != null ? [`  width: ${width}px;`] : []),
         ...(dimWhenQuiet ? [`  filter: brightness(${DIM_BRIGHTNESS_PCT}%);`] : []),
@@ -606,11 +666,10 @@ export interface SeatCandidate {
 
 /** 候補の在室と、上位候補が不在であることを表すセレクタ。 */
 export function seatActiveSelector(ids: string[], index: number): string {
-  const id = safeId(ids[index] ?? '')
   const excluded = ids.slice(0, index).map((candidateId) =>
-    `:not(:has(img[src*="avatars/${safeId(candidateId)}"]))`,
+    `:not(:has(${avatarImg(candidateId)}))`,
   )
-  return `body:has(img[src*="avatars/${id}"])${excluded.join('')}`
+  return `body:has(${avatarImg(ids[index] ?? '')})${excluded.join('')}`
 }
 
 /** 席 1 つぶんの CSS。候補のうち在室している最上位 1 人だけを描画する。 */
@@ -643,19 +702,19 @@ export function generateSeatCss(seatName: string, candidates: SeatCandidate[]): 
     const staticTransform = composeTransform(...pos.transforms)
     const box = tachieBoxSize(o.width, o.imageNaturalWidth, o.imageNaturalHeight)
     const effects = activeEffects(speak)
-    const afterDecls = tachieAfterDecls(id, o, pos, staticTransform, box, 'block')
+    const afterDecls = tachieAfterDecls(imageValue('stand', user), o, pos, staticTransform, box, 'block')
     const userLabel = user.name ? `${cssComment(user.name)} ` : ''
     parts.push(`/* 候補${index + 1}: ${userLabel}(${id}) */\n${active}::after {\n${afterDecls.join('\n')}\n}`)
     const nameCss = nameBlock(user, o, `${active}::before`)
     if (nameCss) parts.push(nameCss)
 
     if (effects.length > 0 || dimWhenQuiet || mouthOn[index]) {
-      const speakingSelector = `${active}:has(img[src*="avatars/${id}"][class*="Voice_avatarSpeaking__"])::after`
+      const speakingSelector = `${active}:has(${avatarImg(id)}[class*="Voice_avatarSpeaking__"])::after`
       parts.push(`${speakingSelector} {\n${speakingDecls(o, effects, mouthOn[index], suffix).join('\n')}\n}`)
     }
 
     keyframes.push(...keyframeBlocks(effects, speak, 'transform', pos.transforms, suffix))
-    if (mouthOn[index]) keyframes.push(KEYFRAMES_MOUTH(id, suffix))
+    if (mouthOn[index]) keyframes.push(KEYFRAMES_MOUTH(user, suffix))
   })
   parts.push(
     `img {\n  display: none !important;\n}`,
@@ -683,7 +742,7 @@ export function generateStandaloneCss(user: TachieUser, options: GenerateOptions
   const box = tachieBoxSize(width, imageNaturalWidth, imageNaturalHeight)
   const mouthOn = box != null && (user.mouthImageUrl ?? '').trim() !== ''
 
-  const afterDecls = tachieAfterDecls(id, options, pos, staticTransform, box, hideWhenAway ? 'none' : 'block')
+  const afterDecls = tachieAfterDecls(imageValue('stand', user), options, pos, staticTransform, box, hideWhenAway ? 'none' : 'block')
 
   const afterHeader = box
     ? `/* 立ち絵（常時表示：通話に居ても居なくても同じ位置）
@@ -707,7 +766,7 @@ export function generateStandaloneCss(user: TachieUser, options: GenerateOptions
     const decls = speakingDecls(options, effects, mouthOn)
     parts.push(
       `/* 発話中：非表示の実 img に付く Voice_avatarSpeaking__ を :has() で検知して body::after を演出 */
-body:has(img[src*="avatars/${id}"][class*="Voice_avatarSpeaking__"])::after {
+body:has(${avatarImg(id)}[class*="Voice_avatarSpeaking__"])::after {
 ${decls.join('\n')}
 }`,
     )
@@ -718,8 +777,8 @@ ${decls.join('\n')}
   if (hideWhenAway) {
     // 名前も立ち絵と一緒に出入りさせる（::before を先に書く＝::after 側の形は従来どおり）。
     const selectors = [
-      ...(nameCss ? [`body:has(img[src*="avatars/${id}"])::before`] : []),
-      `body:has(img[src*="avatars/${id}"])::after`,
+      ...(nameCss ? [`body:has(${avatarImg(id)})::before`] : []),
+      `body:has(${avatarImg(id)})::after`,
     ]
     parts.push(
       `/* 通話にいないときは隠す：在室（本人が接続中）のときだけ立ち絵${nameCss ? '・名前' : ''}を表示 */
@@ -737,7 +796,7 @@ ${selectors.join(',\n')} {
       nameCss ? '/* Streamkit のアカウント名は隠す（名前は上のブロックで出す） */\n' : ''
     }[class*="Voice_name__"], [class*="Voice_user__"] {\n  display: none !important;\n}`,
     ...keyframeBlocks(effects, speak, 'transform', pos.transforms),
-    ...(mouthOn ? [KEYFRAMES_MOUTH(id)] : []),
+    ...(mouthOn ? [KEYFRAMES_MOUTH(user)] : []),
   )
 
   return parts.join('\n\n') + '\n'
@@ -783,7 +842,7 @@ export function generateCombinedCss(users: TachieUser[], options: GenerateOption
   for (const u of users) {
     const id = safeId(u.id)
     const decls = [
-      `  content: var(--img-stand-url-${id});`,
+      `  content: ${imageValue('stand', u)};`,
       `  display: block;`,
       `  width: ${width != null ? `${width}px` : 'auto'};`,
       `  height: auto;`,
@@ -791,7 +850,7 @@ export function generateCombinedCss(users: TachieUser[], options: GenerateOption
       `  border: none;`,
     ]
     const label = u.name ? `/* ${cssComment(u.name)} */\n` : ''
-    parts.push(`${label}img[src*="avatars/${id}"] {\n${decls.join('\n')}\n}`)
+    parts.push(`${label}${avatarImg(id)} {\n${decls.join('\n')}\n}`)
   }
 
   parts.push(...keyframeBlocks(effects, speak, 'bottom'))

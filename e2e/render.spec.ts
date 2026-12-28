@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { generateSeatCss, generateStandaloneCss } from '../src/lib/generateCss'
+import { generateSeatCss, generateStandaloneCss, MAX_CSS_VARIABLE_CHARS } from '../src/lib/generateCss'
 import { DEFAULT_OPTIONS, DEFAULT_SPEAK, makeDefaultPreset, presetToOptions, seatPreset, type GenerateOptions, type TachieUser } from '../src/lib/types'
 
 /** 一色 600×900 の PNG を canvas で作って data URI にする。 */
@@ -127,8 +127,8 @@ async function renderMouthPage(
   }
   const css = generateStandaloneCss(user, options)
   const speakingImage = speaking
-    ? '<img src="http://127.0.0.1:9/avatars/42.png" class="Voice_avatarSpeaking__x">'
-    : '<img src="http://127.0.0.1:9/avatars/42.png">'
+    ? '<img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg" class="Voice_avatarSpeaking__x">'
+    : '<img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg">'
   await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body>${speakingImage}</body>`)
 }
 
@@ -274,7 +274,7 @@ async function renderSeatPage(page: Page, imgs: Array<{ id: string; speaking?: b
     { user: { id: '43', name: 'render-blue', imageUrl: blueUrl }, options: presetToOptions(seatPreset(preset2, seat), 600, 900) },
   ]
   const css = generateSeatCss('render-seat', candidates)
-  const images = imgs.map(({ id, speaking }) => `<img src="http://127.0.0.1:9/avatars/${id}.png"${speaking ? ' class="Voice_avatarSpeaking__x"' : ''}>`).join('')
+  const images = imgs.map(({ id, speaking }) => `<img src="http://127.0.0.1:9/avatars/${id}/0a1b2c.jpg"${speaking ? ' class="Voice_avatarSpeaking__x"' : ''}>`).join('')
   await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body>${images}</body>`)
 }
 
@@ -325,3 +325,122 @@ test('R13 席: 出ている候補が話すとその候補の演出だけ動く',
   expect(names).toContain('speak-jump-c1')
   expect(names.some((name) => name.endsWith('-c2'))).toBe(false)
 })
+
+/**
+ * PNG の後ろに詰め物を足して、CSS の `url("…")` がちょうど `cssLength` 文字以下で最大になる data URI にする
+ * （PNG の終わりより後ろは読み捨てられるので、見た目は変わらない）。
+ */
+function padImage(dataUrl: string, cssLength: number): string {
+  const head = 'data:image/png;base64,'
+  const png = Buffer.from(dataUrl.slice(head.length), 'base64')
+  const bytes = Math.floor((cssLength - 'url("")'.length - head.length) / 4) * 3
+  return head + Buffer.concat([png, Buffer.alloc(bytes - png.length)]).toString('base64')
+}
+
+const LARGE_CASES: Array<[string, number]> = [
+  ['境目の手前（変数）', MAX_CSS_VARIABLE_CHARS],
+  ['境目を超えた直後（直接）', MAX_CSS_VARIABLE_CHARS + 4],
+  ['1.98MB の画像', Math.ceil((1.98 * 1024 * 1024 * 4) / 3)],
+  ['8MB の画像（取り込める上限）', Math.ceil((8 * 1024 * 1024 * 4) / 3)],
+]
+
+for (const [label, cssLength] of LARGE_CASES) {
+  test(`R14 大きい画像でも立ち絵が出る: ${label}`, async ({ page }) => {
+    const imageUrl = padImage(await makeRedImageDataUrl(page), cssLength)
+    await buildCssAndRender(page, imageUrl, { width: 300, imageNaturalWidth: 600, imageNaturalHeight: 900 })
+    const sized = await pollBoundingBox(page)
+    expectClose(sized.right - sized.left, 300)
+    expectClose(sized.bottom - sized.top, 450)
+    // 実サイズが測れないときの出力（content 方式）
+    await buildCssAndRender(page, imageUrl, { width: undefined })
+    const plain = await pollBoundingBox(page)
+    expectClose(plain.right - plain.left, 600)
+  })
+}
+
+for (const [label, bigStand, bigMouth] of [
+  ['両方大きい', true, true],
+  ['立ち絵だけ大きい', true, false],
+  ['口開き絵だけ大きい', false, true],
+] as const) {
+  test(`R15 大きい画像でも口パクが切り替わる: ${label}`, async ({ page }) => {
+    const over = MAX_CSS_VARIABLE_CHARS + 4
+    const red = await makeColorImageDataUrl(page, '#ff0000')
+    const blue = await makeColorImageDataUrl(page, '#0000ff')
+    const user: TachieUser = {
+      id: '42',
+      name: 'render-test',
+      imageUrl: bigStand ? padImage(red, over) : red,
+      mouthImageUrl: bigMouth ? padImage(blue, over) : blue,
+    }
+    const css = generateStandaloneCss(user, {
+      ...DEFAULT_OPTIONS,
+      mouthIntervalMs: 400,
+      speak: { ...DEFAULT_SPEAK, bounce: false, outline: false },
+      imageNaturalWidth: 600,
+      imageNaturalHeight: 900,
+    })
+    await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body><img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg" class="Voice_avatarSpeaking__x"></body>`)
+    for (const [time, shown, hidden] of [[40, 'red', 'blue'], [190, 'red', 'blue'], [240, 'blue', 'red'], [390, 'blue', 'red']] as const) {
+      await seekMouthAnimation(page, time)
+      await expectMouthColor(page, shown, hidden)
+    }
+  })
+}
+
+test('R16 席: 大きい画像の候補も出る', async ({ page }) => {
+  const imageUrl = padImage(await makeRedImageDataUrl(page), MAX_CSS_VARIABLE_CHARS + 4)
+  const preset = { ...makeDefaultPreset('p'), imageUrl, width: 300 }
+  const css = generateSeatCss('席', [{ user: { id: '42', name: '', imageUrl }, options: presetToOptions(preset, 600, 900) }])
+  await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body><img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg"></body>`)
+  const box = await pollBoundingBox(page)
+  expectClose(box.right - box.left, 300)
+})
+
+/** 本人のアイコンに使われる URL の形（ID はダミー）。1 つ目が Streamkit の Voice Widget が実際に組む形。 */
+const OWN_ID = '123456789012345678'
+const ownAvatarUrls = (id: string) => [
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.jpg`,
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.png`,
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.webp?size=128`,
+  `https://cdn.discordapp.com/avatars/${id}/a_0a1b2c3d.gif`,
+  `https://media.discordapp.net/avatars/${id}/0a1b2c3d.png?size=64`,
+]
+/** もともと人を特定できない形（ID が無い、または `avatars/` の直後に来ない）。 */
+const unmatchedAvatarUrls = (id: string) => [
+  'https://cdn.discordapp.com/embed/avatars/1.png',
+  `https://cdn.discordapp.com/guilds/111111111111111111/users/${id}/avatars/0a1b2c3d.png`,
+]
+
+/** その img だけが通話にいるとき、立ち絵（在室のときだけ出す設定）が出るか・話している演出が付くか。 */
+async function reactsTo(page: Page, css: string, src: string): Promise<{ shown: boolean; speaking: boolean }> {
+  await page.setContent(`<style>${css}</style><body><img class="Voice_avatarSpeaking__x" src="${src}"></body>`)
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.body, '::after')
+    return { shown: style.content !== 'none' && style.display !== 'none', speaking: style.animationName.includes('speak-') }
+  })
+}
+
+for (const kind of ['1 人ぶん', '席'] as const) {
+  test(`R17 ${kind}: 本人のアイコンにだけ反応し、ID の先頭が同じ別人には反応しない`, async ({ page }) => {
+    await page.route('https://**', (route) => route.abort())
+    const user: TachieUser = { id: OWN_ID, name: '', imageUrl: await makeRedImageDataUrl(page) }
+    const options: GenerateOptions = { ...DEFAULT_OPTIONS, hideWhenAway: true, imageNaturalWidth: 600, imageNaturalHeight: 900 }
+    const css = kind === '席' ? generateSeatCss('席', [{ user, options }]) : generateStandaloneCss(user, options)
+    // これまでの条件（末尾の / なし）。本人の URL では結果が変わらないことを並べて確かめる。
+    const before = css.replaceAll(`avatars/${OWN_ID}/"`, `avatars/${OWN_ID}"`)
+    expect(before).not.toBe(css)
+    for (const url of ownAvatarUrls(OWN_ID)) {
+      expect(await reactsTo(page, before, url), url).toEqual({ shown: true, speaking: true })
+      expect(await reactsTo(page, css, url), url).toEqual({ shown: true, speaking: true })
+    }
+    for (const url of unmatchedAvatarUrls(OWN_ID)) {
+      expect(await reactsTo(page, css, url), url).toEqual(await reactsTo(page, before, url))
+    }
+    for (const other of [`${OWN_ID}0`, `${OWN_ID}7`, OWN_ID.slice(0, -1), `9${OWN_ID}`]) {
+      for (const url of ownAvatarUrls(other)) {
+        expect((await reactsTo(page, css, url)).shown, url).toBe(false)
+      }
+    }
+  })
+}

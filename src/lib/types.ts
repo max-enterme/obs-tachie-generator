@@ -1,6 +1,6 @@
 /** 立ち絵として表示する Discord ユーザー1人分。 */
 export interface TachieUser {
-  /** Discord ユーザーID（数字のみの文字列）。Streamkit の `avatars/<id>` に前方一致で使う。 */
+  /** Discord ユーザーID（数字のみの文字列）。Streamkit の画像URL `avatars/<id>/` との照合に使う。 */
   id: string
   /** 表示名。生成CSSにはコメントとしてだけ入る（画面には出ない）。 */
   name: string

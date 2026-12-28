@@ -14,6 +14,7 @@ OBS で Discord の通話相手を「立ち絵」で表示するための **Disc
   それ以外は **data URI 化**を自動選択。「URL のまま／data URI に変換」の**手動上書き**も可能。
   - ⚠️ **Discord に貼った画像リンク（`cdn.discordapp.com/attachments/...` 等）は約24時間で失効します**（署名付きURL）。
     そのため「自動」では Discord 添付URLだけは **data URI に変換**して埋め込みます（＝失効しない）。恒久運用の要。
+    変換できなかったときは警告が出ます。画像を保存して「アップロード」で入れ直してください。
 - **通話に居ない時も常時表示** — `body::after` + CSS `:has()` で発話も検知して演出。
 - **任意の名前を表示** — 立ち絵に添えて **好きな文字列**を出せる（`body::before`）。Discord のアカウント名
   ではないので、配信で見せたい呼び名をそのまま出せる。位置・サイズ・フォント・色・太字・縁取りを指定可。
@@ -62,8 +63,11 @@ Streamkit の実DOMに合わせています:
 
 - アバターは `<img>` 自身。発話中はその img に `Voice_avatarSpeaking__`（ハッシュ付き）クラスが付く。
   → セレクタは `[class*="Voice_..."]` の**前方一致**を使い、Streamkit のクラス名更新に耐えるようにしています。
-- 画像URLは `avatars/<ユーザーID>` を含むので、`img[src*="avatars/<id>"]` で人を特定します。
+- 画像URLは `avatars/<ユーザーID>/<ハッシュ>.jpg` の形なので、`img[src*="avatars/<id>/"]` で人を特定します
+  （ID の後ろの `/` まで見るので、ID の先頭が同じ別人には当たりません）。
 - 立ち絵は `:root` のカスタムプロパティに **data URI** で埋め込みます。
+  - 約 1.5MB を超える画像だけは、使う場所に `url("...")` を直接書きます。CSS の変数に入れられる長さには
+    ブラウザ側の上限（2,097,152 文字）があり、超えると立ち絵が消えるためです。
 
 ## ⚠️ `:has()` / OBS の注意
 
@@ -92,7 +96,7 @@ Streamkit 互換フォーマットの正しさを vitest で固定していま�
 公開先: **https://max-enterme.github.io/obs-tachie-generator/**
 
 **GitHub Pages**（GitHub Actions: [`.github/workflows/pages.yml`](.github/workflows/pages.yml)）。
-`main` に push すると自動でビルド・デプロイされます。純粋な静的SPAで**秘密情報を使わない**ため、
+`main` に push すると自動でビルド・デプロイされます（`specs/` だけの変更では走りません）。純粋な静的SPAで**秘密情報を使わない**ため、
 リポジトリにトークン等は不要です。手順は [`DEPLOY.md`](DEPLOY.md) 参照。
 
 ## クレジット

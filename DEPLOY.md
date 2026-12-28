@@ -1,6 +1,7 @@
 # デプロイ（GitHub Pages）
 
 `main` への push で [`.github/workflows/pages.yml`](.github/workflows/pages.yml) が走り、`dist/` を GitHub Pages に公開する。
+仕様書（`specs/`）だけの変更では走らない（サイトの中身に入らないため）。手動で公開し直すときは Actions の `workflow_dispatch` を使う。
 公開先: `https://max-enterme.github.io/obs-tachie-generator/`
 
 本ツールは**純粋な静的SPA**（Vite + React + TypeScript、サーバー機能なし・ランタイムの秘密情報なし・

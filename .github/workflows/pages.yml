@@ -4,6 +4,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+    # 仕様書はサイトの中身に入らないので、仕様書だけの変更では公開し直さない。
+    paths-ignore:
+      - 'specs/**'
   workflow_dispatch:
 
 permissions:
