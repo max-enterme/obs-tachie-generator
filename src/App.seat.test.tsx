@@ -61,13 +61,13 @@ describe('App ④ 席', () => {
   it('AS2 席を作って候補 2 人を並べると両方の条件が出る', async () => {
     await setupSeat()
     expect(output()).toMatch(/^\/\* 席「ゲスト席」: 候補 2 人。/)
-    expect(output()).toContain('body:has(img[src*="avatars/222222222222222222"]):not(:has(img[src*="avatars/111111111111111111"]))::after')
+    expect(output()).toContain('body:has(img[src*="avatars/222222222222222222/"]):not(:has(img[src*="avatars/111111111111111111/"]))::after')
     expect(screen.getByRole('button', { name: '席「ゲスト席」を選ぶ' })).toHaveTextContent('ゲスト席（候補 2 人）')
   })
   it('AS3 下へで優先が入れ替わる', async () => {
     await setupSeat()
     fireEvent.click(screen.getByRole('button', { name: '候補1を下へ' }))
-    expect(output()).toContain('body:has(img[src*="avatars/111111111111111111"]):not(:has(img[src*="avatars/222222222222222222"]))::after')
+    expect(output()).toContain('body:has(img[src*="avatars/111111111111111111/"]):not(:has(img[src*="avatars/222222222222222222/"]))::after')
     expect(screen.getByRole('button', { name: '候補1を上へ' })).toBeDisabled()
   })
   it('AS4 同じユーザーは 2 回目を追加できない', async () => {
@@ -131,7 +131,7 @@ describe('App ④ 席', () => {
     await setupSeat()
     fireEvent.click(screen.getByRole('button', { name: '候補1を下へ' }))
     fireEvent.click(screen.getByRole('button', { name: '候補2を上へ' }))
-    expect(output()).toContain('body:has(img[src*="avatars/222222222222222222"]):not(:has(img[src*="avatars/111111111111111111"]))::after')
+    expect(output()).toContain('body:has(img[src*="avatars/222222222222222222/"]):not(:has(img[src*="avatars/111111111111111111/"]))::after')
   })
   it('AS13 ② でプリセットを消すと候補から消える', async () => {
     await setupSeat()

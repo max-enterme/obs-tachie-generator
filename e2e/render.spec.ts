@@ -127,8 +127,8 @@ async function renderMouthPage(
   }
   const css = generateStandaloneCss(user, options)
   const speakingImage = speaking
-    ? '<img src="http://127.0.0.1:9/avatars/42.png" class="Voice_avatarSpeaking__x">'
-    : '<img src="http://127.0.0.1:9/avatars/42.png">'
+    ? '<img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg" class="Voice_avatarSpeaking__x">'
+    : '<img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg">'
   await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body>${speakingImage}</body>`)
 }
 
@@ -274,7 +274,7 @@ async function renderSeatPage(page: Page, imgs: Array<{ id: string; speaking?: b
     { user: { id: '43', name: 'render-blue', imageUrl: blueUrl }, options: presetToOptions(seatPreset(preset2, seat), 600, 900) },
   ]
   const css = generateSeatCss('render-seat', candidates)
-  const images = imgs.map(({ id, speaking }) => `<img src="http://127.0.0.1:9/avatars/${id}.png"${speaking ? ' class="Voice_avatarSpeaking__x"' : ''}>`).join('')
+  const images = imgs.map(({ id, speaking }) => `<img src="http://127.0.0.1:9/avatars/${id}/0a1b2c.jpg"${speaking ? ' class="Voice_avatarSpeaking__x"' : ''}>`).join('')
   await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body>${images}</body>`)
 }
 
@@ -325,3 +325,51 @@ test('R13 席: 出ている候補が話すとその候補の演出だけ動く',
   expect(names).toContain('speak-jump-c1')
   expect(names.some((name) => name.endsWith('-c2'))).toBe(false)
 })
+
+/** 本人のアイコンに使われる URL の形（ID はダミー）。1 つ目が Streamkit の Voice Widget が実際に組む形。 */
+const OWN_ID = '123456789012345678'
+const ownAvatarUrls = (id: string) => [
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.jpg`,
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.png`,
+  `https://cdn.discordapp.com/avatars/${id}/0a1b2c3d.webp?size=128`,
+  `https://cdn.discordapp.com/avatars/${id}/a_0a1b2c3d.gif`,
+  `https://media.discordapp.net/avatars/${id}/0a1b2c3d.png?size=64`,
+]
+/** もともと人を特定できない形（ID が無い、または `avatars/` の直後に来ない）。 */
+const unmatchedAvatarUrls = (id: string) => [
+  'https://cdn.discordapp.com/embed/avatars/1.png',
+  `https://cdn.discordapp.com/guilds/111111111111111111/users/${id}/avatars/0a1b2c3d.png`,
+]
+
+/** その img だけが通話にいるとき、立ち絵（在室のときだけ出す設定）が出るか・話している演出が付くか。 */
+async function reactsTo(page: Page, css: string, src: string): Promise<{ shown: boolean; speaking: boolean }> {
+  await page.setContent(`<style>${css}</style><body><img class="Voice_avatarSpeaking__x" src="${src}"></body>`)
+  return page.evaluate(() => {
+    const style = getComputedStyle(document.body, '::after')
+    return { shown: style.content !== 'none' && style.display !== 'none', speaking: style.animationName.includes('speak-') }
+  })
+}
+
+for (const kind of ['1 人ぶん', '席'] as const) {
+  test(`R17 ${kind}: 本人のアイコンにだけ反応し、ID の先頭が同じ別人には反応しない`, async ({ page }) => {
+    await page.route('https://**', (route) => route.abort())
+    const user: TachieUser = { id: OWN_ID, name: '', imageUrl: await makeRedImageDataUrl(page) }
+    const options: GenerateOptions = { ...DEFAULT_OPTIONS, hideWhenAway: true, imageNaturalWidth: 600, imageNaturalHeight: 900 }
+    const css = kind === '席' ? generateSeatCss('席', [{ user, options }]) : generateStandaloneCss(user, options)
+    // これまでの条件（末尾の / なし）。本人の URL では結果が変わらないことを並べて確かめる。
+    const before = css.replaceAll(`avatars/${OWN_ID}/"`, `avatars/${OWN_ID}"`)
+    expect(before).not.toBe(css)
+    for (const url of ownAvatarUrls(OWN_ID)) {
+      expect(await reactsTo(page, before, url), url).toEqual({ shown: true, speaking: true })
+      expect(await reactsTo(page, css, url), url).toEqual({ shown: true, speaking: true })
+    }
+    for (const url of unmatchedAvatarUrls(OWN_ID)) {
+      expect(await reactsTo(page, css, url), url).toEqual(await reactsTo(page, before, url))
+    }
+    for (const other of [`${OWN_ID}0`, `${OWN_ID}7`, OWN_ID.slice(0, -1), `9${OWN_ID}`]) {
+      for (const url of ownAvatarUrls(other)) {
+        expect((await reactsTo(page, css, url)).shown, url).toBe(false)
+      }
+    }
+  })
+}

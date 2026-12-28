@@ -62,7 +62,7 @@ body::after {
 }
 
 /* 発話中：非表示の実 img に付く Voice_avatarSpeaking__ を :has() で検知して body::after を演出 */
-body:has(img[src*="avatars/123456789012345678"][class*="Voice_avatarSpeaking__"])::after {
+body:has(img[src*="avatars/123456789012345678/"][class*="Voice_avatarSpeaking__"])::after {
   animation: 750ms infinite alternate ease-in-out speak-jump,750ms infinite alternate ease-in-out speak-light;
 }
 
@@ -136,7 +136,7 @@ describe('generateStandaloneCss (常時表示 / body::after)', () => {
   it(':has() で発話検知し前方一致セレクタを使う', () => {
     const css = generateStandaloneCss(USER_A, opts())
     expect(css).toContain(
-      'body:has(img[src*="avatars/123456789012345678"][class*="Voice_avatarSpeaking__"])::after',
+      'body:has(img[src*="avatars/123456789012345678/"][class*="Voice_avatarSpeaking__"])::after',
     )
   })
 
@@ -240,14 +240,14 @@ describe('generateStandaloneCss (常時表示 / body::after)', () => {
     expect(on).toMatch(/body::after \{[^}]*display: none/)
     // 在室（:has で img 検知）のときだけ表示に戻す
     expect(on).toMatch(
-      /body:has\(img\[src\*="avatars\/123456789012345678"\]\)::after \{\s*display: block/,
+      /body:has\(img\[src\*="avatars\/123456789012345678\/"\]\)::after \{\s*display: block/,
     )
 
     const off = generateStandaloneCss(USER_A, opts({ hideWhenAway: false }))
     // 既定は常時表示（block）で、在室検知の表示ルールは出さない
     expect(off).toMatch(/body::after \{[^}]*display: block/)
     expect(off).not.toMatch(
-      /body:has\(img\[src\*="avatars\/[0-9]+"\]\)::after \{\s*display: block/,
+      /body:has\(img\[src\*="avatars\/[0-9]+\/"\]\)::after \{\s*display: block/,
     )
   })
 })
@@ -792,7 +792,7 @@ describe('名前表示 (body::before / 任意テキスト)', () => {
     const css = generateStandaloneCss(USER_A, nameOn({}, { hideWhenAway: true }))
     expect(css).toMatch(/body::before \{[^}]*display: none;/)
     expect(css).toContain(
-      'body:has(img[src*="avatars/123456789012345678"])::before,\nbody:has(img[src*="avatars/123456789012345678"])::after {',
+      'body:has(img[src*="avatars/123456789012345678/"])::before,\nbody:has(img[src*="avatars/123456789012345678/"])::after {',
     )
   })
 
@@ -1021,8 +1021,8 @@ describe('generateCombinedCss (まとめ / per-img)', () => {
 
   it('人ごとに img[src*="avatars/<id>"] を差し替える', () => {
     const css = generateCombinedCss([USER_A, USER_B], opts())
-    expect(css).toContain('img[src*="avatars/123456789012345678"] {')
-    expect(css).toContain('img[src*="avatars/987654321098765432"] {')
+    expect(css).toContain('img[src*="avatars/123456789012345678/"] {')
+    expect(css).toContain('img[src*="avatars/987654321098765432/"] {')
     expect(css).toContain('content: var(--img-stand-url-987654321098765432);')
   })
 
@@ -1048,19 +1048,19 @@ describe('generateCss (統一入口)', () => {
   it('alwaysShow かつ 1人 → 常時表示（body::after）', () => {
     const css = generateCss([USER_A], opts({ alwaysShow: true }))
     expect(css).toContain('body::after {')
-    expect(css).not.toContain('img[src*="avatars/123456789012345678"] {')
+    expect(css).not.toContain('img[src*="avatars/123456789012345678/"] {')
   })
 
   it('alwaysShow=false → まとめ（per-img）', () => {
     const css = generateCss([USER_A], opts({ alwaysShow: false }))
-    expect(css).toContain('img[src*="avatars/123456789012345678"] {')
+    expect(css).toContain('img[src*="avatars/123456789012345678/"] {')
     expect(css).not.toContain('body::after {')
   })
 
   it('alwaysShow を複数人に指定 → 注記付きでまとめ版', () => {
     const css = generateCss([USER_A, USER_B], opts({ alwaysShow: true }))
     expect(css).toContain('注: 常時表示は 1人=1ブラウザソース')
-    expect(css).toContain('img[src*="avatars/987654321098765432"] {')
+    expect(css).toContain('img[src*="avatars/987654321098765432/"] {')
   })
 
   it('ユーザー未登録なら案内コメントだけ返す', () => {
@@ -1094,7 +1094,7 @@ describe('口パク', () => {
     expect(css).toContain('animation: 300ms infinite steps(1, end) speak-mouth;')
     expect(css).not.toContain('speak-jump')
     expect(css).not.toContain('speak-light')
-    expect(css).toContain('body:has(img[src*="avatars/123456789012345678"][class*="Voice_avatarSpeaking__"])::after')
+    expect(css).toContain('body:has(img[src*="avatars/123456789012345678/"][class*="Voice_avatarSpeaking__"])::after')
   })
 
   it('M12 実サイズが無ければ口パクは入らない', () => {
@@ -1141,7 +1141,7 @@ describe('入力の頑健性', () => {
       opts(),
     )
     expect(css).toContain('--img-stand-url-123456:')
-    expect(css).toContain('avatars/123456')
+    expect(css).toContain('avatars/123456/')
   })
 
   it('URL 内のダブルクォートをエスケープして url() を壊さない', () => {
@@ -1166,14 +1166,14 @@ const SEAT_CANDIDATES: SeatCandidate[] = [
   { user: SEAT_A, options: SEAT_OPTS },
   { user: SEAT_B, options: SEAT_OPTS },
 ]
-const SEAT_SA = 'body:has(img[src*="avatars/111111111111111111"])'
-const SEAT_SB = 'body:has(img[src*="avatars/222222222222222222"])'
+const SEAT_SA = 'body:has(img[src*="avatars/111111111111111111/"])'
+const SEAT_SB = 'body:has(img[src*="avatars/222222222222222222/"])'
 
 describe('seatActiveSelector', () => {
   it('S1 1 人目は :not なし、k 人目は上の全員を :not で除く', () => {
-    expect(seatActiveSelector(['111', '2a22', '333'], 0)).toBe('body:has(img[src*="avatars/111"])')
-    expect(seatActiveSelector(['111', '2a22', '333'], 1)).toBe('body:has(img[src*="avatars/222"]):not(:has(img[src*="avatars/111"]))')
-    expect(seatActiveSelector(['111', '2a22', '333'], 2)).toBe('body:has(img[src*="avatars/333"]):not(:has(img[src*="avatars/111"])):not(:has(img[src*="avatars/222"]))')
+    expect(seatActiveSelector(['111', '2a22', '333'], 0)).toBe('body:has(img[src*="avatars/111/"])')
+    expect(seatActiveSelector(['111', '2a22', '333'], 1)).toBe('body:has(img[src*="avatars/222/"]):not(:has(img[src*="avatars/111/"]))')
+    expect(seatActiveSelector(['111', '2a22', '333'], 2)).toBe('body:has(img[src*="avatars/333/"]):not(:has(img[src*="avatars/111/"])):not(:has(img[src*="avatars/222/"]))')
   })
 })
 
@@ -1185,7 +1185,7 @@ describe('generateSeatCss', () => {
   it('S3 候補 2 人の立ち絵は排他の条件で出る', () => {
     const css = generateSeatCss('ゲスト席', SEAT_CANDIDATES)
     expect(css).toContain(`${SEAT_SA}::after {`)
-    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111"]))::after {`)
+    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111/"]))::after {`)
     expect(css.split('\n').some((line) => line.startsWith('body::after {'))).toBe(false)
     expect(css.startsWith('/* 席「ゲスト席」: 候補 2 人。')).toBe(true)
   })
@@ -1201,7 +1201,7 @@ describe('generateSeatCss', () => {
 
   it('S5 発話中ルールは出ている条件と本人の発話の両方', () => {
     const css = generateSeatCss('ゲスト席', SEAT_CANDIDATES)
-    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111"])):has(img[src*="avatars/222222222222222222"][class*="Voice_avatarSpeaking__"])::after {`)
+    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111/"])):has(img[src*="avatars/222222222222222222/"][class*="Voice_avatarSpeaking__"])::after {`)
   })
 
   it('S6 名前は候補ごとの ::before に出る', () => {
@@ -1211,7 +1211,7 @@ describe('generateSeatCss', () => {
       { user: { ...SEAT_B, displayName: 'ビー' }, options },
     ])
     expect(css).toContain(`${SEAT_SA}::before {\n  content: "エー";`)
-    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111"]))::before {\n  content: "ビー";`)
+    expect(css).toContain(`${SEAT_SB}:not(:has(img[src*="avatars/111111111111111111/"]))::before {\n  content: "ビー";`)
   })
 
   it('S7 名前 OFF の候補は ::before を出さない', () => {

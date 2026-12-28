@@ -63,7 +63,8 @@ Streamkit の実DOMに合わせています:
 
 - アバターは `<img>` 自身。発話中はその img に `Voice_avatarSpeaking__`（ハッシュ付き）クラスが付く。
   → セレクタは `[class*="Voice_..."]` の**前方一致**を使い、Streamkit のクラス名更新に耐えるようにしています。
-- 画像URLは `avatars/<ユーザーID>` を含むので、`img[src*="avatars/<id>"]` で人を特定します。
+- 画像URLは `avatars/<ユーザーID>/<ハッシュ>.jpg` の形なので、`img[src*="avatars/<id>/"]` で人を特定します
+  （ID の後ろの `/` まで見るので、ID の先頭が同じ別人には当たりません）。
 - 立ち絵は `:root` のカスタムプロパティに **data URI** で埋め込みます。
 
 ## ⚠️ `:has()` / OBS の注意

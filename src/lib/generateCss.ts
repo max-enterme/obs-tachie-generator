@@ -18,12 +18,12 @@ import {
  * 実DOM準拠の前提（NAS `season_6/悪手率_蛇王/asset/streamkit_css/` の実証済みCSSが正）:
  * - アバターは `<img>` 自身。発話中はその img に `Voice_avatarSpeaking__`（ハッシュ付き）クラスが付く。
  *   → セレクタは `[class*="Voice_..."]` の前方一致で Streamkit 更新に耐える。
- * - 画像URL は `avatars/<userId>` を含む → `img[src*="avatars/<id>"]` で人を特定する。
+ * - 画像URL は `avatars/<userId>/<hash>.jpg` → `img[src*="avatars/<id>/"]` で人を特定する（{@link avatarImg}）。
  * - 立ち絵画像は data URI で `:root` のカスタムプロパティに埋め込む（外部ホスト不要・CSP回避・失効なし）。
  *
  * 2つの描画方式:
  * - 常時表示（standalone）: `body::after` 1要素だけで描画。通話に居ても居なくても同じ位置に出る。
- *   発話は `body:has(img[src*="avatars/<id>"][class*="Voice_avatarSpeaking__"])::after` で検知。**1人=1ソース。**
+ *   発話は `body:has(img[src*="avatars/<id>/"][class*="Voice_avatarSpeaking__"])::after` で検知。**1人=1ソース。**
  * - まとめ（combined）: Streamkit の実 img を人ごとに `content` 差し替え。1ソースに複数人を出せるが通話中のみ表示。
  *
  * 「話すときの動き」は 枠(outline) / 点滅(blink) / ぴょこぴょこ(bounce) を個別に on/off。
@@ -52,6 +52,16 @@ function cssUrl(rawUrl: string): string {
 /** カスタムプロパティ名に使えるよう ID を数字だけに正規化する。 */
 function safeId(id: string): string {
   return id.replace(/[^0-9]/g, '')
+}
+
+/**
+ * その人のアバター img を指すセレクタ。
+ *
+ * Streamkit の Voice Widget が組む URL は `https://<CDN>/avatars/<id>/<hash>.jpg`。
+ * ID の直後の `/` まで含めて照合する（含めないと、ID の先頭が同じ別人にも当たる）。
+ */
+function avatarImg(id: string): string {
+  return `img[src*="avatars/${safeId(id)}/"]`
 }
 
 /** 枠・後光の色を安全化する（想定外の値は白に倒して CSS を壊さない）。 */
@@ -625,11 +635,10 @@ export interface SeatCandidate {
 
 /** 候補の在室と、上位候補が不在であることを表すセレクタ。 */
 export function seatActiveSelector(ids: string[], index: number): string {
-  const id = safeId(ids[index] ?? '')
   const excluded = ids.slice(0, index).map((candidateId) =>
-    `:not(:has(img[src*="avatars/${safeId(candidateId)}"]))`,
+    `:not(:has(${avatarImg(candidateId)}))`,
   )
-  return `body:has(img[src*="avatars/${id}"])${excluded.join('')}`
+  return `body:has(${avatarImg(ids[index] ?? '')})${excluded.join('')}`
 }
 
 /** 席 1 つぶんの CSS。候補のうち在室している最上位 1 人だけを描画する。 */
@@ -669,7 +678,7 @@ export function generateSeatCss(seatName: string, candidates: SeatCandidate[]): 
     if (nameCss) parts.push(nameCss)
 
     if (effects.length > 0 || dimWhenQuiet || mouthOn[index]) {
-      const speakingSelector = `${active}:has(img[src*="avatars/${id}"][class*="Voice_avatarSpeaking__"])::after`
+      const speakingSelector = `${active}:has(${avatarImg(id)}[class*="Voice_avatarSpeaking__"])::after`
       parts.push(`${speakingSelector} {\n${speakingDecls(o, effects, mouthOn[index], suffix).join('\n')}\n}`)
     }
 
@@ -726,7 +735,7 @@ export function generateStandaloneCss(user: TachieUser, options: GenerateOptions
     const decls = speakingDecls(options, effects, mouthOn)
     parts.push(
       `/* 発話中：非表示の実 img に付く Voice_avatarSpeaking__ を :has() で検知して body::after を演出 */
-body:has(img[src*="avatars/${id}"][class*="Voice_avatarSpeaking__"])::after {
+body:has(${avatarImg(id)}[class*="Voice_avatarSpeaking__"])::after {
 ${decls.join('\n')}
 }`,
     )
@@ -737,8 +746,8 @@ ${decls.join('\n')}
   if (hideWhenAway) {
     // 名前も立ち絵と一緒に出入りさせる（::before を先に書く＝::after 側の形は従来どおり）。
     const selectors = [
-      ...(nameCss ? [`body:has(img[src*="avatars/${id}"])::before`] : []),
-      `body:has(img[src*="avatars/${id}"])::after`,
+      ...(nameCss ? [`body:has(${avatarImg(id)})::before`] : []),
+      `body:has(${avatarImg(id)})::after`,
     ]
     parts.push(
       `/* 通話にいないときは隠す：在室（本人が接続中）のときだけ立ち絵${nameCss ? '・名前' : ''}を表示 */
@@ -810,7 +819,7 @@ export function generateCombinedCss(users: TachieUser[], options: GenerateOption
       `  border: none;`,
     ]
     const label = u.name ? `/* ${cssComment(u.name)} */\n` : ''
-    parts.push(`${label}img[src*="avatars/${id}"] {\n${decls.join('\n')}\n}`)
+    parts.push(`${label}${avatarImg(id)} {\n${decls.join('\n')}\n}`)
   }
 
   parts.push(...keyframeBlocks(effects, speak, 'bottom'))
