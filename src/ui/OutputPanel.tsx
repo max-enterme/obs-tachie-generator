@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { generateCss, tachieBoxSize } from '../lib/generateCss'
+import { droppedNameSettings, generateCss, tachieBoxSize, type NameSettingNeedingWidth } from '../lib/generateCss'
 import { copyText, cssFilename, downloadText } from '../lib/download'
-import { presetToOptions, renderUser, type AppUser, type Preset } from '../lib/types'
+import { presetToOptions, renderUser, type AppUser, type NameLabel, type Preset } from '../lib/types'
 
 interface Props {
   /** 作業中選択のユーザー（未選択なら null）。 */
@@ -12,6 +12,13 @@ interface Props {
   imageNaturalWidth?: number | null
   /** 立ち絵画像の実サイズ（高さ px）。imageNaturalWidth と対で、立ち絵の描画サイズ(背景方式)に使う。 */
   imageNaturalHeight?: number | null
+}
+
+const ALIGN_TEXT = { left: '左', center: '中央', right: '右' } as const
+
+/** 警告に出す設定名（プリセット編集の欄名と選択肢に合わせる）。 */
+function settingText(setting: NameSettingNeedingWidth, label: NameLabel): string {
+  return setting === 'align' ? `「行揃え（${ALIGN_TEXT[label.align]}）」` : '「帯の幅（立ち絵の幅いっぱい）」'
 }
 
 /**
@@ -36,14 +43,13 @@ export default function OutputPanel({ user, preset, imageNaturalWidth, imageNatu
     }
   }, [user, preset, imageNaturalWidth, imageNaturalHeight])
 
-  // 行揃え（左以外）や「立ち絵の幅いっぱい」の帯は箱幅が要る。幅未指定＋実測できずだと
+  // 行揃えや「立ち絵の幅いっぱい」の帯は箱幅が要る。幅未指定＋実測できずだと
   // 設定だけ残って出力から黙って消えるので、その状態を明示する。
-  const label = preset?.nameLabel
-  const needsBoxWidth =
-    (label?.show ?? false) &&
-    (label?.align !== 'left' || (label.background && label.fit === 'stretch'))
-  const alignUnavailable =
-    needsBoxWidth && (preset?.width == null || preset.width <= 0) && imageNaturalWidth == null
+  const dropped = preset
+    ? droppedNameSettings(presetToOptions(preset, imageNaturalWidth ?? undefined)).map((setting) =>
+        settingText(setting, preset.nameLabel),
+      )
+    : []
   const mouthUnavailable = (preset?.mouthImageUrl ?? '').trim() !== '' && tachieBoxSize(preset?.width ?? undefined, imageNaturalWidth ?? undefined, imageNaturalHeight ?? undefined) === null
 
   async function onCopy() {
@@ -61,10 +67,9 @@ export default function OutputPanel({ user, preset, imageNaturalWidth, imageNatu
         即追従します。通話に居なくても同じ位置に出て、位置ズレが起きません。
       </p>
 
-      {alignUnavailable && (
+      {dropped.length > 0 && (
         <p className="hint" style={{ color: 'var(--warn)' }} role="status">
-          立ち絵の幅が確定していないため、名前の行揃え（
-          {preset?.nameLabel.align === 'right' ? '右' : '中央'}）は出力に入っていません。
+          立ち絵の幅が確定していないため、名前表示の{dropped.join('と')}は出力に入っていません。
           画像を測定中か、画像を読み込めていません。「位置とサイズ」で
           <b style={{ color: 'var(--text)' }}>幅 width(px)</b> を指定すると確実に入ります。
         </p>

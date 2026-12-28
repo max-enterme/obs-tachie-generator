@@ -312,6 +312,27 @@ export function naturalHandleX(a: AnchorX): number {
   return xSpec(a).natural
 }
 
+/** 名前ラベルの箱の幅(px)。幅指定 > 画像の実サイズ。どちらも無ければ undefined（0 以下は「無い」扱い）。 */
+function nameBoxWidth({ width, imageNaturalWidth }: GenerateOptions): number | undefined {
+  return [width, imageNaturalWidth].find((w) => w != null && w > 0)
+}
+
+/** 名前の設定のうち、立ち絵の幅が決まらないと出力に入らないもの。 */
+export type NameSettingNeedingWidth = 'align' | 'stretch'
+
+/**
+ * 立ち絵の幅が決まらないために**出力に入らなかった**名前の設定（警告に使う）。
+ * - `align`: 行揃え。幅が無いとアンカーの自然な側に寄るので、それと違う側を選んでいるときだけ落ちる。
+ * - `stretch`: 帯の幅「立ち絵の幅いっぱい」。帯は文字幅に縮む。
+ */
+export function droppedNameSettings(options: GenerateOptions): NameSettingNeedingWidth[] {
+  const { nameLabel: label } = options
+  if (!label.show || nameBoxWidth(options) != null) return []
+  const alignDropped = ALIGN_HANDLE[label.align] !== naturalHandleX(resolveAnchors(options).x)
+  const stretchDropped = label.background && label.fit === 'stretch'
+  return [...(alignDropped ? ['align' as const] : []), ...(stretchDropped ? ['stretch' as const] : [])]
+}
+
 /** {@link Placement} の結果。位置宣言と translate 断片。 */
 export interface PositionParts {
   /** `left`/`right`/`top`/`bottom` の宣言（インデント無し・`;` 付き・**横 → 縦**の順）。 */
@@ -362,15 +383,13 @@ function nameBlock(user: TachieUser, options: GenerateOptions, selector = 'body:
   const text = resolveDisplayName(user)
   if (!label.show || text === '') return null
 
-  const { left, bottom, width, hideWhenAway, imageNaturalWidth } = options
+  const { left, bottom, width, hideWhenAway } = options
   const anchors = resolveAnchors(options)
   const font = safeFontFamily(label.fontFamily)
   // 行揃えには箱の幅が要る。幅指定があればそれ、原寸ならアプリ側で測った実サイズを使う。
   // 幅 0 以下は「箱が無い」と同じなので基準に採らない。
-  const explicitWidth = width != null && width > 0 ? width : undefined
-  const measured =
-    explicitWidth == null && imageNaturalWidth != null && imageNaturalWidth > 0
-  const boxWidth = explicitWidth ?? (measured ? imageNaturalWidth : undefined)
+  const boxWidth = nameBoxWidth(options)
+  const measured = boxWidth != null && !(width != null && width > 0)
   // 背景（テロップ帯）を「文字幅」に合わせるモード。帯を縮めるため width を出さず、
   // 立ち絵に対する位置合わせは transform でアンカーする。
   const hug = label.background && label.fit === 'text'

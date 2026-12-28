@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   generateCombinedCss,
   generateCss,
+  droppedNameSettings,
   generateStandaloneCss,
   tachieBoxSize,
 } from './generateCss'
@@ -1246,5 +1247,36 @@ describe('generateSeatCss', () => {
 
   it('S11 席の名前が空なら「無名の席」', () => {
     expect(generateSeatCss('  ', [{ user: SEAT_A, options: SEAT_OPTS }])).toMatch(/^\/\* 席「無名の席」: 候補 1 人。/)
+  })
+})
+
+describe('droppedNameSettings（幅が決まらず出力に入らない名前の設定）', () => {
+  it('D1 幅が分かれば何も落ちない（幅指定・画像の実サイズのどちらでも）', () => {
+    const label = { align: 'center', background: true, fit: 'stretch' } as const
+    expect(droppedNameSettings(nameOn(label, { width: 300 }))).toEqual([])
+    expect(droppedNameSettings(nameOn(label, { imageNaturalWidth: 600 }))).toEqual([])
+    expect(droppedNameSettings(nameOn(label, { width: 0, imageNaturalWidth: 600 }))).toEqual([])
+  })
+
+  it('D2 左揃え + 立ち絵の幅いっぱいの帯は、帯の幅だけが落ちる', () => {
+    expect(droppedNameSettings(nameOn({ align: 'left', background: true, fit: 'stretch' }))).toEqual(['stretch'])
+    expect(droppedNameSettings(nameOn({ align: 'left', background: true, fit: 'stretch' }, { width: 0 }))).toEqual(['stretch'])
+  })
+
+  it('D3 帯が無い・文字に合わせる帯なら、落ちるのは行揃えだけ', () => {
+    expect(droppedNameSettings(nameOn({ align: 'center', background: false, fit: 'stretch' }))).toEqual(['align'])
+    expect(droppedNameSettings(nameOn({ align: 'right', background: true, fit: 'text' }))).toEqual(['align'])
+    expect(droppedNameSettings(nameOn({ align: 'right', background: true, fit: 'stretch' }))).toEqual(['align', 'stretch'])
+    expect(droppedNameSettings(nameOn({ align: 'left' }))).toEqual([])
+  })
+
+  it('D4 行揃えは、基準の位置と同じ側なら幅が無くても効いている', () => {
+    expect(droppedNameSettings(nameOn({ align: 'right' }, { anchorX: 'right' }))).toEqual([])
+    expect(droppedNameSettings(nameOn({ align: 'center' }, { anchorX: 'center' }))).toEqual([])
+    expect(droppedNameSettings(nameOn({ align: 'left' }, { anchorX: 'right' }))).toEqual(['align'])
+  })
+
+  it('D5 名前表示が OFF なら何も言わない', () => {
+    expect(droppedNameSettings(opts({ nameLabel: { align: 'center', background: true, fit: 'stretch' } }))).toEqual([])
   })
 })
