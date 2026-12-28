@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { generateSeatCss, generateStandaloneCss } from '../src/lib/generateCss'
+import { generateSeatCss, generateStandaloneCss, MAX_CSS_VARIABLE_CHARS } from '../src/lib/generateCss'
 import { DEFAULT_OPTIONS, DEFAULT_SPEAK, makeDefaultPreset, presetToOptions, seatPreset, type GenerateOptions, type TachieUser } from '../src/lib/types'
 
 /** 一色 600×900 の PNG を canvas で作って data URI にする。 */
@@ -324,6 +324,77 @@ test('R13 席: 出ている候補が話すとその候補の演出だけ動く',
   const names = await page.evaluate(() => document.getAnimations().filter((item) => item instanceof CSSAnimation).map((item) => (item as CSSAnimation).animationName))
   expect(names).toContain('speak-jump-c1')
   expect(names.some((name) => name.endsWith('-c2'))).toBe(false)
+})
+
+/**
+ * PNG の後ろに詰め物を足して、CSS の `url("…")` がちょうど `cssLength` 文字以下で最大になる data URI にする
+ * （PNG の終わりより後ろは読み捨てられるので、見た目は変わらない）。
+ */
+function padImage(dataUrl: string, cssLength: number): string {
+  const head = 'data:image/png;base64,'
+  const png = Buffer.from(dataUrl.slice(head.length), 'base64')
+  const bytes = Math.floor((cssLength - 'url("")'.length - head.length) / 4) * 3
+  return head + Buffer.concat([png, Buffer.alloc(bytes - png.length)]).toString('base64')
+}
+
+const LARGE_CASES: Array<[string, number]> = [
+  ['境目の手前（変数）', MAX_CSS_VARIABLE_CHARS],
+  ['境目を超えた直後（直接）', MAX_CSS_VARIABLE_CHARS + 4],
+  ['1.98MB の画像', Math.ceil((1.98 * 1024 * 1024 * 4) / 3)],
+  ['8MB の画像（取り込める上限）', Math.ceil((8 * 1024 * 1024 * 4) / 3)],
+]
+
+for (const [label, cssLength] of LARGE_CASES) {
+  test(`R14 大きい画像でも立ち絵が出る: ${label}`, async ({ page }) => {
+    const imageUrl = padImage(await makeRedImageDataUrl(page), cssLength)
+    await buildCssAndRender(page, imageUrl, { width: 300, imageNaturalWidth: 600, imageNaturalHeight: 900 })
+    const sized = await pollBoundingBox(page)
+    expectClose(sized.right - sized.left, 300)
+    expectClose(sized.bottom - sized.top, 450)
+    // 実サイズが測れないときの出力（content 方式）
+    await buildCssAndRender(page, imageUrl, { width: undefined })
+    const plain = await pollBoundingBox(page)
+    expectClose(plain.right - plain.left, 600)
+  })
+}
+
+for (const [label, bigStand, bigMouth] of [
+  ['両方大きい', true, true],
+  ['立ち絵だけ大きい', true, false],
+  ['口開き絵だけ大きい', false, true],
+] as const) {
+  test(`R15 大きい画像でも口パクが切り替わる: ${label}`, async ({ page }) => {
+    const over = MAX_CSS_VARIABLE_CHARS + 4
+    const red = await makeColorImageDataUrl(page, '#ff0000')
+    const blue = await makeColorImageDataUrl(page, '#0000ff')
+    const user: TachieUser = {
+      id: '42',
+      name: 'render-test',
+      imageUrl: bigStand ? padImage(red, over) : red,
+      mouthImageUrl: bigMouth ? padImage(blue, over) : blue,
+    }
+    const css = generateStandaloneCss(user, {
+      ...DEFAULT_OPTIONS,
+      mouthIntervalMs: 400,
+      speak: { ...DEFAULT_SPEAK, bounce: false, outline: false },
+      imageNaturalWidth: 600,
+      imageNaturalHeight: 900,
+    })
+    await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body><img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg" class="Voice_avatarSpeaking__x"></body>`)
+    for (const [time, shown, hidden] of [[40, 'red', 'blue'], [190, 'red', 'blue'], [240, 'blue', 'red'], [390, 'blue', 'red']] as const) {
+      await seekMouthAnimation(page, time)
+      await expectMouthColor(page, shown, hidden)
+    }
+  })
+}
+
+test('R16 席: 大きい画像の候補も出る', async ({ page }) => {
+  const imageUrl = padImage(await makeRedImageDataUrl(page), MAX_CSS_VARIABLE_CHARS + 4)
+  const preset = { ...makeDefaultPreset('p'), imageUrl, width: 300 }
+  const css = generateSeatCss('席', [{ user: { id: '42', name: '', imageUrl }, options: presetToOptions(preset, 600, 900) }])
+  await page.setContent(`<style>html{background:#ffffff}</style><style>${css}</style><body><img src="http://127.0.0.1:9/avatars/42/0a1b2c.jpg"></body>`)
+  const box = await pollBoundingBox(page)
+  expectClose(box.right - box.left, 300)
 })
 
 /** 本人のアイコンに使われる URL の形（ID はダミー）。1 つ目が Streamkit の Voice Widget が実際に組む形。 */

@@ -49,6 +49,25 @@ function cssUrl(rawUrl: string): string {
   return `url("${escaped}")`
 }
 
+/**
+ * CSS の変数（カスタムプロパティ）に入れて `var()` で使える値の長さの上限（文字数）。
+ *
+ * Chromium は `var()` を展開した結果がこれを超えると宣言ごと無効にする（`kMaxVariableBytes`）ため、
+ * 大きい画像を変数に入れると立ち絵が黙って消える。`url("…")` を直接書けばこの上限は掛からない。
+ */
+export const MAX_CSS_VARIABLE_CHARS = 2097152
+
+/** 画像が大きすぎて変数に入れられないか。 */
+function isTooLargeForVariable(rawUrl: string): boolean {
+  return cssUrl(rawUrl).length > MAX_CSS_VARIABLE_CHARS
+}
+
+/** 画像を使う側に書く値。普段は `:root` の変数、変数に入らない大きさなら `url("…")` を直接書く。 */
+function imageValue(kind: 'stand' | 'mouth', user: TachieUser): string {
+  const rawUrl = kind === 'stand' ? user.imageUrl : (user.mouthImageUrl ?? '')
+  return isTooLargeForVariable(rawUrl) ? cssUrl(rawUrl) : `var(--img-${kind}-url-${safeId(user.id)})`
+}
+
 /** カスタムプロパティ名に使えるよう ID を数字だけに正規化する。 */
 function safeId(id: string): string {
   return id.replace(/[^0-9]/g, '')
@@ -508,12 +527,20 @@ const KEYFRAMES_BLINK = (suffix = '') => `@keyframes speak-blink${suffix} {
   100% { opacity: 1; }
 }`
 
-const KEYFRAMES_MOUTH = (id: string, suffix = '') => `/* 口パク：話している間だけ立ち絵（口閉じ）と口開き絵を交互に出す。口開き絵は立ち絵と同じ縦横比で用意すること */
-@keyframes speak-mouth${suffix} {
-  0% { background-image: var(--img-stand-url-${id}); }
-  50% { background-image: var(--img-mouth-url-${id}); }
-  100% { background-image: var(--img-stand-url-${id}); }
-}`
+const KEYFRAMES_MOUTH = (user: TachieUser, suffix = '') => {
+  const stand = `background-image: ${imageValue('stand', user)};`
+  // 立ち絵を直接書くときは 0% / 100% を省く。省いた側は要素自身の background-image（＝立ち絵）が使われるので、
+  // 見え方は同じまま、大きい画像を何度も書かずに済む。
+  const standSteps = !isTooLargeForVariable(user.imageUrl)
+  return [
+    `/* 口パク：話している間だけ立ち絵（口閉じ）と口開き絵を交互に出す。口開き絵は立ち絵と同じ縦横比で用意すること */`,
+    `@keyframes speak-mouth${suffix} {`,
+    ...(standSteps ? [`  0% { ${stand} }`] : []),
+    `  50% { background-image: ${imageValue('mouth', user)}; }`,
+    ...(standSteps ? [`  100% { ${stand} }`] : []),
+    `}`,
+  ].join('\n')
+}
 
 /** 有効な演出を列挙する。空（3種すべて off）なら発話演出は出さない＝静止。 */
 function activeEffects(speak: SpeakEffect): Effect[] {
@@ -531,7 +558,7 @@ function animationValue(effects: Effect[], durationMs: number, suffix = ''): str
     .join(',')
 }
 
-/** `:root` の変数ブロック（立ち絵 data URI の埋め込み）。 */
+/** `:root` の変数ブロック（立ち絵 data URI の埋め込み）。変数に入らない大きさの画像は、使う側に直接書く。 */
 function rootBlock(users: TachieUser[], withMouth = false): string {
   const lines = users.flatMap((u) => {
     const id = safeId(u.id)
@@ -539,8 +566,12 @@ function rootBlock(users: TachieUser[], withMouth = false): string {
     const label = u.name ? `  /* ${cssComment(u.name)} (${id}) */` : `  /* ${id} */`
     return [
       label,
-      `  --img-stand-url-${id}: ${cssUrl(u.imageUrl)};`,
-      ...(withMouth && u.mouthImageUrl ? [`  --img-mouth-url-${id}: ${cssUrl(u.mouthImageUrl)};`] : []),
+      ...(isTooLargeForVariable(u.imageUrl)
+        ? [`  /* 立ち絵は画像が大きいため、変数ではなく下のルールに直接書いています */`]
+        : [`  --img-stand-url-${id}: ${cssUrl(u.imageUrl)};`]),
+      ...(withMouth && u.mouthImageUrl && !isTooLargeForVariable(u.mouthImageUrl)
+        ? [`  --img-mouth-url-${id}: ${cssUrl(u.mouthImageUrl)};`]
+        : []),
     ]
   })
   return `:root {\n${lines.join('\n')}\n}`
@@ -587,7 +618,7 @@ export function tachieBoxSize(
 }
 
 function tachieAfterDecls(
-  id: string,
+  standImage: string,
   options: GenerateOptions,
   pos: PositionParts,
   staticTransform: string,
@@ -600,12 +631,12 @@ function tachieAfterDecls(
         `  content: "";`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
         `  display: ${display};`, ...(staticTransform ? [`  transform: ${staticTransform};`] : []),
         `  width: ${box.width}px;`, `  height: ${box.height}px;`,
-        `  background-image: var(--img-stand-url-${id});`, `  background-size: contain;`,
+        `  background-image: ${standImage};`, `  background-size: contain;`,
         `  background-repeat: no-repeat;`, `  background-position: center;`,
         ...(dimWhenQuiet ? [`  filter: brightness(${DIM_BRIGHTNESS_PCT}%);`] : []),
       ]
     : [
-        `  content: var(--img-stand-url-${id});`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
+        `  content: ${standImage};`, `  position: fixed;`, ...pos.decls.map((d) => `  ${d}`),
         `  display: ${display};`, ...(staticTransform ? [`  transform: ${staticTransform};`] : []),
         ...(width != null ? [`  width: ${width}px;`] : []),
         ...(dimWhenQuiet ? [`  filter: brightness(${DIM_BRIGHTNESS_PCT}%);`] : []),
@@ -671,7 +702,7 @@ export function generateSeatCss(seatName: string, candidates: SeatCandidate[]): 
     const staticTransform = composeTransform(...pos.transforms)
     const box = tachieBoxSize(o.width, o.imageNaturalWidth, o.imageNaturalHeight)
     const effects = activeEffects(speak)
-    const afterDecls = tachieAfterDecls(id, o, pos, staticTransform, box, 'block')
+    const afterDecls = tachieAfterDecls(imageValue('stand', user), o, pos, staticTransform, box, 'block')
     const userLabel = user.name ? `${cssComment(user.name)} ` : ''
     parts.push(`/* 候補${index + 1}: ${userLabel}(${id}) */\n${active}::after {\n${afterDecls.join('\n')}\n}`)
     const nameCss = nameBlock(user, o, `${active}::before`)
@@ -683,7 +714,7 @@ export function generateSeatCss(seatName: string, candidates: SeatCandidate[]): 
     }
 
     keyframes.push(...keyframeBlocks(effects, speak, 'transform', pos.transforms, suffix))
-    if (mouthOn[index]) keyframes.push(KEYFRAMES_MOUTH(id, suffix))
+    if (mouthOn[index]) keyframes.push(KEYFRAMES_MOUTH(user, suffix))
   })
   parts.push(
     `img {\n  display: none !important;\n}`,
@@ -711,7 +742,7 @@ export function generateStandaloneCss(user: TachieUser, options: GenerateOptions
   const box = tachieBoxSize(width, imageNaturalWidth, imageNaturalHeight)
   const mouthOn = box != null && (user.mouthImageUrl ?? '').trim() !== ''
 
-  const afterDecls = tachieAfterDecls(id, options, pos, staticTransform, box, hideWhenAway ? 'none' : 'block')
+  const afterDecls = tachieAfterDecls(imageValue('stand', user), options, pos, staticTransform, box, hideWhenAway ? 'none' : 'block')
 
   const afterHeader = box
     ? `/* 立ち絵（常時表示：通話に居ても居なくても同じ位置）
@@ -765,7 +796,7 @@ ${selectors.join(',\n')} {
       nameCss ? '/* Streamkit のアカウント名は隠す（名前は上のブロックで出す） */\n' : ''
     }[class*="Voice_name__"], [class*="Voice_user__"] {\n  display: none !important;\n}`,
     ...keyframeBlocks(effects, speak, 'transform', pos.transforms),
-    ...(mouthOn ? [KEYFRAMES_MOUTH(id)] : []),
+    ...(mouthOn ? [KEYFRAMES_MOUTH(user)] : []),
   )
 
   return parts.join('\n\n') + '\n'
@@ -811,7 +842,7 @@ export function generateCombinedCss(users: TachieUser[], options: GenerateOption
   for (const u of users) {
     const id = safeId(u.id)
     const decls = [
-      `  content: var(--img-stand-url-${id});`,
+      `  content: ${imageValue('stand', u)};`,
       `  display: block;`,
       `  width: ${width != null ? `${width}px` : 'auto'};`,
       `  height: auto;`,

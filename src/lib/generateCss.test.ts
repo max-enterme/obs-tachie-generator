@@ -4,6 +4,7 @@ import {
   generateCss,
   droppedNameSettings,
   generateStandaloneCss,
+  MAX_CSS_VARIABLE_CHARS,
   tachieBoxSize,
 } from './generateCss'
 import {
@@ -1247,6 +1248,62 @@ describe('generateSeatCss', () => {
 
   it('S11 席の名前が空なら「無名の席」', () => {
     expect(generateSeatCss('  ', [{ user: SEAT_A, options: SEAT_OPTS }])).toMatch(/^\/\* 席「無名の席」: 候補 1 人。/)
+  })
+})
+
+describe('大きい画像（CSS の変数に入る長さを超えるもの）', () => {
+  const SIZED = { imageNaturalWidth: 600, imageNaturalHeight: 900 }
+  const HEAD = 'data:image/png;base64,'
+  /** `url("…")` の全体がちょうど `length` 文字になる data URI。 */
+  const imageOf = (length: number, fill = 'A') => HEAD + fill.repeat(length - HEAD.length - 'url("")'.length)
+  const FIT = imageOf(MAX_CSS_VARIABLE_CHARS)
+  const OVER = imageOf(MAX_CSS_VARIABLE_CHARS + 1)
+  const count = (css: string, part: string) => css.split(part).length - 1
+
+  it('L1 上限ちょうどは従来どおり変数、1 文字でも超えたら直接書く', () => {
+    const fit = generateStandaloneCss({ ...USER_A, imageUrl: FIT }, opts(SIZED))
+    expect(fit === PRE_MOUTH_CSS_WITH_SIZE.replace(USER_A.imageUrl, FIT)).toBe(true)
+    const over = generateStandaloneCss({ ...USER_A, imageUrl: OVER }, opts(SIZED))
+    expect(over.includes('--img-stand-url-')).toBe(false)
+    expect(over.includes(`  background-image: url("${OVER}");`)).toBe(true)
+  })
+
+  it('L2 実サイズが測れないときの content 方式でも直接書く', () => {
+    const css = generateStandaloneCss({ ...USER_A, imageUrl: OVER }, opts())
+    expect(css.includes(`  content: url("${OVER}");`)).toBe(true)
+    expect(css.includes('var(--img-')).toBe(false)
+  })
+
+  it('L3 口パクがあっても、立ち絵・口開き絵は 1 回ずつしか書かない', () => {
+    const mouth = imageOf(MAX_CSS_VARIABLE_CHARS + 1, 'M')
+    const css = generateStandaloneCss({ ...USER_A, imageUrl: OVER, mouthImageUrl: mouth }, opts(SIZED))
+    expect(count(css, OVER)).toBe(1)
+    expect(count(css, mouth)).toBe(1)
+    expect(css.includes('var(--img-')).toBe(false)
+  })
+
+  it('L4 大きいのが片方だけなら、もう片方は変数のまま', () => {
+    const bigMouth = generateStandaloneCss({ ...USER_A, mouthImageUrl: OVER }, opts(SIZED))
+    expect(bigMouth.includes('0% { background-image: var(--img-stand-url-123456789012345678); }')).toBe(true)
+    expect(bigMouth.includes(`50% { background-image: url("${OVER}"); }`)).toBe(true)
+    expect(bigMouth.includes('--img-mouth-url-')).toBe(false)
+    const bigStand = generateStandaloneCss({ ...MOUTH_USER, imageUrl: OVER }, opts(SIZED))
+    expect(bigStand.includes('50% { background-image: var(--img-mouth-url-123456789012345678); }')).toBe(true)
+    expect(bigStand.includes('--img-stand-url-')).toBe(false)
+  })
+
+  it('L5 席・まとめ版でも、大きい候補だけ直接書く', () => {
+    const seat = generateSeatCss('席', [
+      { user: { ...SEAT_A, imageUrl: OVER }, options: SEAT_OPTS },
+      { user: SEAT_B, options: SEAT_OPTS },
+    ])
+    expect(count(seat, OVER)).toBe(1)
+    expect(seat.includes('var(--img-stand-url-111111111111111111)')).toBe(false)
+    expect(seat.includes('var(--img-stand-url-222222222222222222)')).toBe(true)
+    const combined = generateCombinedCss([{ ...USER_A, imageUrl: OVER }, USER_B], opts())
+    expect(count(combined, OVER)).toBe(1)
+    expect(combined.includes('var(--img-stand-url-123456789012345678)')).toBe(false)
+    expect(combined.includes('var(--img-stand-url-987654321098765432)')).toBe(true)
   })
 })
 
