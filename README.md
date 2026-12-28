@@ -92,7 +92,7 @@ Streamkit 互換フォーマットの正しさを vitest で固定していま�
 公開先: **https://max-enterme.github.io/obs-tachie-generator/**
 
 **GitHub Pages**（GitHub Actions: [`.github/workflows/pages.yml`](.github/workflows/pages.yml)）。
-`main` に push すると自動でビルド・デプロイされます。純粋な静的SPAで**秘密情報を使わない**ため、
+`main` に push すると自動でビルド・デプロイされます（`specs/` だけの変更では走りません）。純粋な静的SPAで**秘密情報を使わない**ため、
 リポジトリにトークン等は不要です。手順は [`DEPLOY.md`](DEPLOY.md) 参照。
 
 ## クレジット
