@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   isDataUri,
   isExpiringImageUrl,
@@ -90,5 +91,29 @@ describe('resolveImageSource（maxWidth は「URLのまま」には効かない�
     const r = await resolveImageSource('data:image/png;base64,AAAA', 'auto', 100)
     expect(r.applied).toBe('dataUri')
     expect(r.imageUrl).toBe('data:image/png;base64,AAAA')
+  })
+})
+
+describe('Discord の画像を埋め込めなかったとき', () => {
+  const URL_EXPIRING = 'https://cdn.discordapp.com/attachments/1/2/a.png?ex=1&is=2&hm=3'
+  const guide = readFileSync('public/guide.html', 'utf8')
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('期限付きのリンクのまま残し、出る警告を使い方ガイドが同じ文で案内している', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new Error('CORS')))
+    const r = await resolveImageSource(URL_EXPIRING, 'auto')
+    expect(r.applied).toBe('url')
+    expect(r.imageUrl).toBe(URL_EXPIRING)
+    expect(r.warning).not.toBe('')
+    expect(guide).toContain(`⚠️ ${r.warning}`)
+  })
+
+  it('ガイドに出てくるボタン・欄の名前は画面と同じ', () => {
+    const panel = readFileSync('src/ui/PresetPanel.tsx', 'utf8')
+    const section = guide.slice(guide.indexOf('画像の URL を貼ったら注意が出た'))
+    for (const label of ['URL の扱い', 'アップロード', '画像を設定しました']) {
+      expect(section).toContain(label)
+      expect(panel).toContain(label)
+    }
   })
 })
