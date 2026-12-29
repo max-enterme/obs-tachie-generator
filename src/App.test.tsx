@@ -27,6 +27,18 @@ describe('App', () => {
     expect(screen.getByText(/まだ登録がありません/)).toBeInTheDocument()
   })
 
+  it('Discord ID に全角数字が混ざっても桁を落とさず出力する', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Discord ユーザーID'), {
+      target: { value: '１２３456789０１２345678' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '追加' }))
+    await addPresetWithImage('data:image/png;base64,AAAA')
+    fireEvent.click(screen.getByRole('button', { name: /次へ/ }))
+    expect(screen.getByLabelText('ユーザー（ID）')).toHaveValue('123456789012345678')
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toContain('avatars/123456789012345678/')
+  })
+
   it('M19 口開き絵を URL で設定・外せる', async () => {
     render(<App />)
     await addPresetWithImage('data:image/png;base64,AAAA')
