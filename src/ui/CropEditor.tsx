@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   cropDataUri,
   dataUriBytes,
@@ -125,9 +125,8 @@ export default function CropEditor({ imageUrl, onApply }: Props) {
     }
   }, [imageUrl])
 
+  const bytes = useMemo(() => dataUriBytes(imageUrl), [imageUrl])
   if (!imageUrl) return null
-
-  const bytes = dataUriBytes(imageUrl)
 
   /**
    * 画面座標 → 画像のピクセル座標（画像の外は辺にクランプ、辺の近くは辺に吸着）。

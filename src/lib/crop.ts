@@ -14,7 +14,7 @@
  * （`image.ts` が `computeResizeDimensions` を切り出しているのと同じ方針）。
  */
 
-import type { Dimensions } from './image'
+import { loadImage, type Dimensions } from './image'
 
 /** 切り抜く矩形（画像のピクセル座標。左上が原点）。 */
 export interface CropRect {
@@ -248,15 +248,6 @@ export function computeTrimBounds(
   return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
 
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('画像のデコードに失敗しました'))
-    img.src = dataUrl
-  })
-}
-
 /**
  * 画像を読んで RGBA を取り出す。
  *
@@ -334,20 +325,30 @@ export async function cropDataUri(
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('canvas が使えないため、この画像はクロップできません')
   ctx.drawImage(img, safe.x, safe.y, safe.width, safe.height, 0, 0, safe.width, safe.height)
+  let cropped: string
   try {
-    return { dataUrl: canvas.toDataURL('image/png'), rect: safe }
+    cropped = canvas.toDataURL('image/png')
   } catch {
     throw new Error(
       'この画像は外部URLのまま参照しているためクロップできません（取り込み直してください）',
     )
   }
+  if (cropped === 'data:,') throw new Error('クロップに失敗しました')
+  return { dataUrl: cropped, rect: safe }
 }
 
-/** data URI のおおよそのバイト数（base64 の実データ長から逆算）。 */
+/** data URI に埋め込まれた画像のバイト数。外部 URL は埋め込みなし。 */
 export function dataUriBytes(dataUrl: string): number {
+  if (!/^data:/i.test(dataUrl)) return 0
   const i = dataUrl.indexOf(',')
   if (i < 0) return 0
-  const b64 = dataUrl.slice(i + 1)
+  const fragment = dataUrl.indexOf('#', i)
+  const payload = dataUrl.slice(i + 1, fragment < 0 ? undefined : fragment)
+  if (!/;base64$/i.test(dataUrl.slice(0, i))) {
+    // %XX はそれぞれ 1 バイト。直接書かれた日本語などは UTF-8 で数える。
+    return new TextEncoder().encode(payload.replace(/%[0-9a-f]{2}/gi, 'x')).length
+  }
+  const b64 = payload.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16))).replace(/\s/g, '')
   const padding = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
   return Math.max(0, Math.floor((b64.length * 3) / 4) - padding)
 }

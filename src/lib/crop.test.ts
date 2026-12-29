@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   computeTrimBounds,
   dataUriBytes,
@@ -6,6 +6,9 @@ import {
   hitTestCrop,
   isFullRect,
   normalizeCropRect,
+  readDimensions,
+  cropDataUri,
+  detectTrimRect,
   screenToImagePoint,
   type CropRect,
 } from './crop'
@@ -340,12 +343,42 @@ describe('dataUriBytes', () => {
     expect(dataUriBytes('data:image/png;base64,aGVsbG8=')).toBe(5)
     // "hi" (2バイト) = aGk=
     expect(dataUriBytes('data:image/png;base64,aGk=')).toBe(2)
+    expect(dataUriBytes('data:image/png;base64,aGk%3D#icon')).toBe(2)
     // パディング無し（3の倍数）
     expect(dataUriBytes('data:image/png;base64,YWJj')).toBe(3)
   })
 
+  it('直接貼った SVG は URL の符号を戻してバイト数を数える', () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><title>立ち絵</title></svg>'
+    const bytes = new TextEncoder().encode(svg).length
+    expect(dataUriBytes('data:image/svg+xml,' + encodeURIComponent(svg))).toBe(bytes)
+    expect(dataUriBytes('data:image/svg+xml,' + svg)).toBe(bytes)
+  })
+
   it('data URI でなければ 0', () => {
+    expect(dataUriBytes('https://example.test/resize/600,900/image.png')).toBe(0)
     expect(dataUriBytes('https://example.test/a.png')).toBe(0)
     expect(dataUriBytes('')).toBe(0)
   })
+})
+
+it('画像の応答が途絶えても、寸法取得・自動トリム・切り抜きが失敗として終わる', async () => {
+  vi.useFakeTimers()
+  // load も error も届かない画像を手元で再現する。
+  vi.stubGlobal('Image', class { src = ''; removeAttribute = vi.fn() })
+  try {
+    const url = 'https://example.invalid/stand.png'
+    const results = Promise.allSettled([
+      readDimensions(url),
+      detectTrimRect(url),
+      cropDataUri(url, { x: 0, y: 0, width: 1, height: 1 }),
+    ])
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(await Promise.race([results, '処理中'])).toMatchObject([
+      { status: 'rejected' }, { status: 'rejected' }, { status: 'rejected' },
+    ])
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
 })
