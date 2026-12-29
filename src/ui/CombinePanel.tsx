@@ -11,6 +11,7 @@ interface Props {
   onSelectPreset: (id: string) => void
   /** 現在の選択を保存リストへ追加。 */
   onSave: () => void
+  saveFailed: boolean
   /** 保存ペアを作業中選択に呼び戻す。 */
   onRecall: (pairing: Pairing) => void
   /** 保存ペアを削除。 */
@@ -34,11 +35,13 @@ export default function CombinePanel({
   onSelectUser,
   onSelectPreset,
   onSave,
+  saveFailed,
   onRecall,
   onRemove,
 }: Props) {
   const canPair = users.length > 0 && presets.length > 0
   const alreadySaved =
+    !saveFailed &&
     userId != null &&
     presetId != null &&
     pairings.some((p) => p.userId === userId && p.presetId === presetId)

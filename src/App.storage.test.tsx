@@ -71,3 +71,21 @@ it('容量超過で保存できなかったペアは一覧に加えず、再試�
   expect(loadState().pairings).toHaveLength(1)
   expect(write).toHaveBeenCalledTimes(2)
 })
+
+it('登録済みのペアでも設定の自動保存が失敗したら、重複を作らず保存をやり直せる', () => {
+  openPair()
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  fireEvent.click(screen.getByRole('button', { name: /戻る/ }))
+  const before = localStorage.getItem('obs-tachie-generator:v1')
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+    throw new DOMException('', 'QuotaExceededError')
+  })
+  fireEvent.change(screen.getByLabelText(/プリセット名/), { target: { value: '配信用' } })
+  fireEvent.click(screen.getByRole('button', { name: /次へ/ }))
+  expect(localStorage.getItem('obs-tachie-generator:v1')).toBe(before)
+  expect(screen.queryByText('保存済み')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存' }))
+  expect(screen.getByText('保存済み')).toBeDisabled()
+  expect(loadState().presets[0].name).toBe('配信用')
+  expect(loadState().pairings).toHaveLength(1)
+})
