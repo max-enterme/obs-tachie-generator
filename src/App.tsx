@@ -59,7 +59,10 @@ export default function App() {
     if (
       users === saved.users && presets === saved.presets && pairings === saved.pairings &&
       selection === saved.selection && seats === saved.seats
-    ) return
+    ) {
+      setSaveFailed(false)
+      return
+    }
     persist({ users, presets, pairings, selection, seats })
   }, [users, presets, pairings, selection, seats])
 
