@@ -11,6 +11,8 @@ import {
   type AxisPlacement,
   type Placement,
 } from '../lib/generateCss'
+import { measureNaturalSize } from '../lib/image'
+import { isDataUri } from '../lib/imageSource'
 import { mouthIntervalForPreset, resolveAnchors, type Preset } from '../lib/types'
 
 interface Props {
@@ -104,13 +106,33 @@ export default function TachiePreview({
   const mouthUrl = (preset?.mouthImageUrl ?? '').trim()
   const mouthInterval = preset ? mouthIntervalForPreset(preset) : 0
   const [mouthOpen, setMouthOpen] = useState(false)
+  const [mouthFailed, setMouthFailed] = useState(false)
+  const [checkedUrl, setCheckedUrl] = useState('')
   useEffect(() => {
-    if (effectiveSpeaking && mouthUrl !== '') {
+    setMouthFailed(false)
+    setCheckedUrl('')
+  }, [mouthUrl])
+
+  // 遅い応答を開閉のたびに中断しないよう、外部画像は一度読めてから切り替える。
+  const ready = mouthUrl !== '' && (isDataUri(mouthUrl) || checkedUrl === mouthUrl)
+  useEffect(() => {
+    if (!effectiveSpeaking || !mouthUrl || mouthFailed || ready) return
+    let live = true
+    void measureNaturalSize(mouthUrl).then((size) => {
+      if (!live) return
+      if (size) setCheckedUrl(mouthUrl)
+      else setMouthFailed(true)
+    })
+    return () => { live = false }
+  }, [effectiveSpeaking, mouthUrl, mouthFailed, ready])
+
+  useEffect(() => {
+    if (effectiveSpeaking && ready && !mouthFailed) {
       const t = window.setInterval(() => setMouthOpen((o) => !o), mouthInterval / 2)
       return () => { window.clearInterval(t); setMouthOpen(false) }
     }
     setMouthOpen(false)
-  }, [effectiveSpeaking, mouthUrl, mouthInterval])
+  }, [effectiveSpeaking, mouthUrl, mouthInterval, ready, mouthFailed])
   // 幅は 明示指定 > 画像の実サイズ > 仮幅 の順。
   const effWidth = width ?? naturalW ?? FALLBACK_WIDTH
   const widthPct = (effWidth / REF_W) * 100
@@ -274,7 +296,12 @@ export default function TachiePreview({
             <img
               className="tp-img"
               style={figStyle}
-              src={mouthOpen && mouthUrl !== '' ? preset.mouthImageUrl : preset.imageUrl}
+              src={mouthOpen && ready && !mouthFailed ? preset.mouthImageUrl : preset.imageUrl}
+              onError={(e) => {
+                if (mouthOpen && e.currentTarget.getAttribute('src') === preset.mouthImageUrl) {
+                  setMouthFailed(true)
+                }
+              }}
               alt={preset.name || 'プリセット'}
               onLoad={(e) => {
                 const url = e.currentTarget.getAttribute('src') ?? ''
