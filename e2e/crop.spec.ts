@@ -254,3 +254,40 @@ test.describe('枠のハンドルで辺・角だけを動かす / 枠ごと移�
     expect(Math.abs(r.width - 300)).toBeLessThanOrEqual(4)
   })
 })
+
+test('同じ画像を使う別のプリセットに切り抜きの確認を持ち越さない', async ({ page }) => {
+  const { img } = await openRectCrop(page)
+  const original = await img.getAttribute('src')
+  await page.locator('#pr-name').fill('全身')
+  await page.getByRole('button', { name: /新規プリセット/ }).click()
+  await page.locator('#pr-name').fill('上半身')
+  await page.locator('#pr-url').fill(original!)
+  await page.getByRole('button', { name: '画像URLを反映' }).click()
+  await page.getByRole('button', { name: '範囲を指定して切り抜き' }).click()
+  await page.locator('#pr-crop-height').fill('450')
+  await page.getByRole('button', { name: 'この範囲で切り抜く' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+
+  await page.getByRole('button', { name: '全身' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByAltText('現在の立ち絵')).toHaveAttribute('src', original!)
+})
+
+test('切り抜きの確認中に枠を動かしたら、変更前の範囲を適用できない', async ({ page }) => {
+  const { img } = await openRectCrop(page)
+  await setRectInputs(page, AWAY)
+  const crop = page.getByRole('button', { name: 'この範囲で切り抜く' })
+  await crop.click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  // 寸法が同じでも、左端が変われば切り抜く絵は違う。
+  await page.locator('#pr-crop-x').fill('0')
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(crop).toBeEnabled()
+
+  await crop.click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await drag(page, await handleCenter(page, 'e'), await at(img, 0.5, 0.5))
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await crop.click()
+  await expect(page.getByRole('alertdialog')).toContainText('300×150px')
+})
