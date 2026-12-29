@@ -444,3 +444,14 @@ for (const kind of ['1 人ぶん', '席'] as const) {
     }
   })
 }
+
+test('改ページ文字を含む画像は変数に入れても直接書いても描画できる', async ({ page }) => {
+  const png = await makeRedImageDataUrl(page)
+  for (const url of [png, padImage(png, MAX_CSS_VARIABLE_CHARS + 4)]) {
+    const imageUrl = url.slice(0, 40) + '\f' + url.slice(40)
+    await buildCssAndRender(page, imageUrl, { width: 300, imageNaturalWidth: 600, imageNaturalHeight: 900 })
+    const box = await pollBoundingBox(page)
+    expectClose(box.right - box.left, 300)
+    expectClose(box.bottom - box.top, 450)
+  }
+})

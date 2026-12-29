@@ -46,6 +46,7 @@ function cssUrl(rawUrl: string): string {
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
     .replace(/[\r\n]+/g, '')
+    .replace(/\f/g, '\\c ') // CSS では改ページも改行になるので、文字コードで表す。
   return `url("${escaped}")`
 }
 
