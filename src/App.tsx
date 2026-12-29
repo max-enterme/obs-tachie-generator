@@ -16,6 +16,7 @@ import {
   newId,
   resolveDisplayName,
   seatPreset,
+  type AppState,
   type AppUser,
   type Pairing,
   type Preset,
@@ -43,8 +44,26 @@ export default function App() {
   const [focusSeatId, setFocusSeatId] = useState<string | null>(null)
   const [seatPreviewUserId, setSeatPreviewUserId] = useState<string | null>(null)
 
+  const lastSaved = useRef(initial)
+  const [saveFailed, setSaveFailed] = useState(false)
+  function persist(next: AppState) {
+    const ok = saveState(next)
+    if (ok) lastSaved.current = next
+    setSaveFailed(!ok)
+    return ok
+  }
+
   useEffect(() => {
-    saveState({ users, presets, pairings, selection, seats })
+    // 復元直後と、ペアの保存が済んだ直後は画像を含む全設定を書き直さない。
+    const saved = lastSaved.current
+    if (
+      users === saved.users && presets === saved.presets && pairings === saved.pairings &&
+      selection === saved.selection && seats === saved.seats
+    ) {
+      setSaveFailed(false)
+      return
+    }
+    persist({ users, presets, pairings, selection, seats })
   }, [users, presets, pairings, selection, seats])
 
   const focusedPreset = presets.find((p) => p.id === focusPresetId) ?? presets[0] ?? null
@@ -141,13 +160,16 @@ export default function App() {
   }
   function saveSelection() {
     if (effUserId == null || effPresetId == null) return
-    setPairings((prev) =>
-      prev.some((p) => p.userId === effUserId && p.presetId === effPresetId)
-        ? prev
-        : [...prev, { userId: effUserId, presetId: effPresetId }],
-    )
+    const exists = pairings.some((p) => p.userId === effUserId && p.presetId === effPresetId)
+    // 容量超過などで失敗したペアは「保存済み」の一覧に載せず、保存をやり直せるようにする。
+    const next = {
+      users, presets, selection, seats,
+      pairings: exists ? pairings : [...pairings, { userId: effUserId, presetId: effPresetId }],
+    }
+    if (persist(next)) setPairings(next.pairings)
   }
   function recallPairing(pair: Pairing) {
+    if (selection.userId === pair.userId && selection.presetId === pair.presetId) return
     setSelection({ userId: pair.userId, presetId: pair.presetId })
   }
   function removePairing(index: number) {
@@ -309,6 +331,7 @@ export default function App() {
                 presetId={effPresetId}
                 onSelectUser={selectUser}
                 onSelectPreset={selectPreset}
+                saveFailed={saveFailed}
                 onSave={saveSelection}
                 onRecall={recallPairing}
                 onRemove={removePairing}

@@ -11,6 +11,7 @@ interface Props {
   onSelectPreset: (id: string) => void
   /** 現在の選択を保存リストへ追加。 */
   onSave: () => void
+  saveFailed: boolean
   /** 保存ペアを作業中選択に呼び戻す。 */
   onRecall: (pairing: Pairing) => void
   /** 保存ペアを削除。 */
@@ -34,11 +35,13 @@ export default function CombinePanel({
   onSelectUser,
   onSelectPreset,
   onSave,
+  saveFailed,
   onRecall,
   onRemove,
 }: Props) {
   const canPair = users.length > 0 && presets.length > 0
   const alreadySaved =
+    !saveFailed &&
     userId != null &&
     presetId != null &&
     pairings.some((p) => p.userId === userId && p.presetId === presetId)
@@ -86,6 +89,12 @@ export default function CombinePanel({
               {alreadySaved ? '保存済み' : '保存'}
             </button>
           </div>
+          {saveFailed && (
+            <p className="hint" style={{ marginTop: 8, color: 'var(--danger)' }} role="alert">
+              ブラウザに保存できませんでした。このまま閉じると、前回保存できた後の変更は消えます。
+              大きい画像を小さくして取り込み直すか、使わないプリセットを消してから、もう一度保存してください。
+            </p>
+          )}
           <p className="hint" style={{ marginTop: 8 }}>
             まず<b style={{ color: 'var(--text)' }}>自分のID</b>で OBS 発話テスト → 本番前にユーザーを
             差し替えれば、見た目そのままでIDだけ切り替わります。出力は下の「出力 CSS」に即追従します。
