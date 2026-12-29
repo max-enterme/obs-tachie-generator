@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AppUserForm from './ui/AppUserForm'
 import AppUserList from './ui/AppUserList'
 import PresetPanel from './ui/PresetPanel'
@@ -105,7 +105,21 @@ export default function App() {
   function changePreset(next: Preset) {
     setPresets((prev) => prev.map((p) => (p.id === next.id ? next : p)))
   }
+  // ステップを移動しても、画像ごとに最後に始めた操作だけを有効にする。
+  const imageRequests = useRef(new Map<string, symbol>())
+  function beginImageChange(id: string, field: 'imageUrl' | 'mouthImageUrl') {
+    const key = `${id}:${field}`
+    const request = Symbol()
+    imageRequests.current.set(key, request)
+    return () => imageRequests.current.get(key) === request
+  }
+  function changePresetImage(id: string, field: 'imageUrl' | 'mouthImageUrl', url: string) {
+    // 取り込み中に変わった設定やもう一方の画像はそのまま残す。
+    setPresets((prev) => prev.map((p) => (p.id === id ? { ...p, [field]: url } : p)))
+  }
   function removePreset(id: string) {
+    imageRequests.current.delete(`${id}:imageUrl`)
+    imageRequests.current.delete(`${id}:mouthImageUrl`)
     setPresets((prev) => prev.filter((p) => p.id !== id))
     setPairings((prev) => prev.filter((p) => p.presetId !== id))
     setFocusPresetId((cur) => (cur === id ? null : cur))
@@ -261,6 +275,8 @@ export default function App() {
               onAdd={addPreset}
               onRemove={removePreset}
               onChange={changePreset}
+              beginImageChange={beginImageChange}
+              onImageChange={changePresetImage}
               imageNaturalWidth={focusedNatural?.width ?? null}
             />
             <TachiePreview

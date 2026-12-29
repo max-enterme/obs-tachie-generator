@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useImageImport } from './useImageImport'
 import CropEditor from './CropEditor'
 import MouthImageField from './MouthImageField'
 import { fileToDataUri, isWithinSizeLimit } from '../lib/image'
@@ -23,6 +24,8 @@ interface Props {
   onAdd: () => void
   onRemove: (id: string) => void
   onChange: (preset: Preset) => void
+  beginImageChange: (id: string, field: 'imageUrl' | 'mouthImageUrl') => () => boolean
+  onImageChange: (id: string, field: 'imageUrl' | 'mouthImageUrl', url: string) => void
   /** 編集中プリセットの画像の実サイズ（幅 px）。幅が原寸のときの行揃えに使う。測定前は null。 */
   imageNaturalWidth?: number | null
 }
@@ -51,6 +54,8 @@ export default function PresetPanel({
   onAdd,
   onRemove,
   onChange,
+  beginImageChange,
+  onImageChange,
   imageNaturalWidth,
 }: Props) {
   const editing = presets.find((p) => p.id === editingId) ?? null
@@ -59,9 +64,9 @@ export default function PresetPanel({
   const [urlInput, setUrlInput] = useState('')
   const [mode, setMode] = useState<ImageSourceMode>('auto')
   const [maxWidth, setMaxWidth] = useState(DEFAULT_MAX_WIDTH)
-  const [busy, setBusy] = useState(false)
-  const [info, setInfo] = useState('')
-  const [error, setError] = useState('')
+  const { busy, info, error, run, clear } = useImageImport(editingId, (id) =>
+    beginImageChange(id, 'imageUrl'),
+  )
 
   function set<K extends keyof Preset>(key: K, value: Preset[K]) {
     if (!editing) return
@@ -87,47 +92,28 @@ export default function PresetPanel({
   const noteX = editing ? speakMarginNote(margin?.x ?? null, editing.left) : null
   const noteY = editing ? speakMarginNote(margin?.y ?? null, editing.bottom) : null
 
-  async function onFile(file: File | undefined) {
+  function onFile(file: File | undefined) {
     if (!file || !editing) return
-    setError('')
-    setInfo('')
-    if (!isWithinSizeLimit(file)) {
-      setError('画像が大きすぎます（8MB まで）。')
-      return
-    }
-    setBusy(true)
-    try {
-      const dataUri = await fileToDataUri(file, { maxWidth: maxWidth > 0 ? maxWidth : undefined })
-      onChange({ ...editing, imageUrl: dataUri })
-      setInfo('画像を設定しました（data URI 埋め込み）。')
-    } catch {
-      setError('画像の読み込みに失敗しました。')
-    } finally {
-      setBusy(false)
-    }
+    if (!isWithinSizeLimit(file)) return clear('画像が大きすぎます（8MB まで）。')
+    return run(async () => ({
+      url: await fileToDataUri(file, { maxWidth: maxWidth > 0 ? maxWidth : undefined }),
+      info: '画像を設定しました（data URI 埋め込み）。',
+    }), (url) => onImageChange(editing.id, 'imageUrl', url))
   }
 
-  async function applyUrl() {
+  function applyUrl() {
     if (!editing) return
-    setError('')
-    setInfo('')
     const value = urlInput.trim()
-    if (!value) {
-      setError('画像URLを入力してください。')
-      return
-    }
-    setBusy(true)
-    try {
+    if (!value) return clear('画像URLを入力してください。')
+    return run(async () => {
       const resolved = await resolveImageSource(value, mode, maxWidth > 0 ? maxWidth : undefined)
-      onChange({ ...editing, imageUrl: resolved.imageUrl })
-      setInfo(
-        resolved.warning
+      return {
+        url: resolved.imageUrl,
+        info: resolved.warning
           ? `${resolved.note}／⚠️ ${resolved.warning}`
           : `画像を設定しました（${resolved.note}）。`,
-      )
-    } finally {
-      setBusy(false)
-    }
+      }
+    }, (url) => onImageChange(editing.id, 'imageUrl', url))
   }
 
   return (
@@ -210,6 +196,8 @@ export default function PresetPanel({
                       id="pr-file"
                       type="file"
                       accept="image/*"
+                      // 切り抜き後などに同じファイルを選び直しても change が発生するようにする。
+                      onClick={(e) => { e.currentTarget.value = '' }}
                       onChange={(e) => onFile(e.target.files?.[0])}
                     />
                   </div>
@@ -271,8 +259,12 @@ export default function PresetPanel({
 
             {/* クロップは画像を差し替えるだけ（出力CSS の形は変わらない）。 */}
             <CropEditor
+              key={`${editing.id}:${editing.imageUrl}`}
               imageUrl={editing.imageUrl}
-              onApply={(dataUrl) => set('imageUrl', dataUrl)}
+              onApply={(dataUrl) => {
+                clear()
+                onImageChange(editing.id, 'imageUrl', dataUrl)
+              }}
             />
 
             <div className="subhead">位置とサイズ</div>
@@ -455,7 +447,13 @@ export default function PresetPanel({
               </div>
             </div>
 
-            <MouthImageField preset={editing} maxWidth={maxWidth} onChange={onChange} />
+            <MouthImageField
+              preset={editing}
+              maxWidth={maxWidth}
+              onChange={onChange}
+              beginImageChange={() => beginImageChange(editing.id, 'mouthImageUrl')}
+              onImageChange={(url) => onImageChange(editing.id, 'mouthImageUrl', url)}
+            />
             <div className="subhead">名前表示</div>
             <label className="toggle" htmlFor="pr-name-show">
               <input

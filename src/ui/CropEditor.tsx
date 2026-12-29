@@ -151,10 +151,11 @@ export default function CropEditor({ imageUrl, onApply }: Props) {
   }
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (!dims) return
+    if (!dims || busy) return
     const grab = grabAt(e.clientX, e.clientY)
     const p = toImagePoint(e.clientX, e.clientY, grab === 'move' ? 0 : EDGE_SNAP_PX)
     if (!p) return
+    setPending(null)
     e.currentTarget.setPointerCapture(e.pointerId)
     // 描き直しは押した点から始める。ハンドル・移動は動かすまで枠を変えない。
     const first = grab === 'draw' ? { x: p.x, y: p.y, width: 0, height: 0 } : safeRect
@@ -195,7 +196,8 @@ export default function CropEditor({ imageUrl, onApply }: Props) {
 
   /** 数値入力からの1辺の更新。 */
   function setRectField(key: keyof CropRect, value: number) {
-    if (!dims) return
+    if (!dims || busy) return
+    setPending(null)
     const base = rect ?? { x: 0, y: 0, width: dims.width, height: dims.height }
     // 入力中は正規化しない（幅を消して打ち直す途中で勝手に補正されると打てない）。
     setRect({ ...base, [key]: value })

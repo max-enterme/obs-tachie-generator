@@ -68,9 +68,16 @@ export function isExpiringImageUrl(url: string): boolean {
 
 /** 外部 URL を取得して data URI に変換する。CORS 非対応ホストでは失敗しうる。 */
 export async function urlToDataUri(url: string): Promise<string> {
-  const res = await fetch(url, { mode: 'cors' })
-  if (!res.ok) throw new Error(`画像の取得に失敗しました (HTTP ${res.status})`)
-  const blob = await res.blob()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30_000)
+  let blob: Blob
+  try {
+    const res = await fetch(url, { mode: 'cors', signal: controller.signal })
+    if (!res.ok) throw new Error(`画像の取得に失敗しました (HTTP ${res.status})`)
+    blob = await res.blob()
+  } finally {
+    clearTimeout(timer)
+  }
   if (!blob.type.startsWith('image/')) {
     throw new Error('画像として取得できませんでした')
   }
@@ -128,7 +135,8 @@ export async function resolveImageSource(
     try {
       const dataUri = await resizeDataUri(await urlToDataUri(url), { maxWidth })
       return { imageUrl: dataUri, applied: 'dataUri', note: 'data URI に変換して埋め込み', warning: '' }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error
       return {
         imageUrl: url,
         applied: 'url',
@@ -160,7 +168,9 @@ export async function resolveImageSource(
         : '非許可ホストのため data URI に変換して埋め込み',
       warning: '',
     }
-  } catch {
+  } catch (error) {
+    // 応答が止まった URL で元の画像を上書きせず、取り込み失敗として扱う。
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
     return {
       imageUrl: url,
       applied: 'url',
