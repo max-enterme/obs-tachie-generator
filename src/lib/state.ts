@@ -252,11 +252,12 @@ export function loadState(): AppState {
   }
 }
 
-export function saveState(state: AppState): void {
+export function saveState(state: AppState): boolean {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    return true
   } catch {
-    // 容量超過（data URI が大きい場合など）は黙って諦める。生成自体には影響しない。
+    return false
   }
 }
 

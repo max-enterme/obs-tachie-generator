@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import AppUserForm from './ui/AppUserForm'
 import AppUserList from './ui/AppUserList'
 import PresetPanel from './ui/PresetPanel'
@@ -43,8 +43,16 @@ export default function App() {
   const [focusSeatId, setFocusSeatId] = useState<string | null>(null)
   const [seatPreviewUserId, setSeatPreviewUserId] = useState<string | null>(null)
 
+  const lastSaved = useRef(initial)
   useEffect(() => {
-    saveState({ users, presets, pairings, selection, seats })
+    // 復元直後と、ペアの保存が済んだ直後は画像を含む全設定を書き直さない。
+    const saved = lastSaved.current
+    if (
+      users === saved.users && presets === saved.presets && pairings === saved.pairings &&
+      selection === saved.selection && seats === saved.seats
+    ) return
+    const next = { users, presets, pairings, selection, seats }
+    if (saveState(next)) lastSaved.current = next
   }, [users, presets, pairings, selection, seats])
 
   const focusedPreset = presets.find((p) => p.id === focusPresetId) ?? presets[0] ?? null
@@ -127,13 +135,18 @@ export default function App() {
   }
   function saveSelection() {
     if (effUserId == null || effPresetId == null) return
-    setPairings((prev) =>
-      prev.some((p) => p.userId === effUserId && p.presetId === effPresetId)
-        ? prev
-        : [...prev, { userId: effUserId, presetId: effPresetId }],
-    )
+    if (pairings.some((p) => p.userId === effUserId && p.presetId === effPresetId)) return
+    // 容量超過などで失敗したペアは「保存済み」の一覧に載せず、保存をやり直せるようにする。
+    const next = {
+      users, presets, selection, seats,
+      pairings: [...pairings, { userId: effUserId, presetId: effPresetId }],
+    }
+    if (!saveState(next)) return
+    lastSaved.current = next
+    setPairings(next.pairings)
   }
   function recallPairing(pair: Pairing) {
+    if (selection.userId === pair.userId && selection.presetId === pair.presetId) return
     setSelection({ userId: pair.userId, presetId: pair.presetId })
   }
   function removePairing(index: number) {
