@@ -1,8 +1,9 @@
-import { useState } from 'react'
-import { copyText, cssFilename, downloadText } from '../lib/download'
+import { cssFilename, downloadText } from '../lib/download'
 import { generateSeatCss, tachieBoxSize } from '../lib/generateCss'
 import { presetToOptions, renderUser, seatPreset, type AppUser, type Preset, type Seat } from '../lib/types'
 import { useImageNaturalSizes } from './useImageNaturalSize'
+import CopyFailedHint from './CopyFailedHint'
+import { useCopyCss } from './useCopyCss'
 
 interface Props {
   seat: Seat | null
@@ -11,7 +12,6 @@ interface Props {
 }
 
 export default function SeatOutputPanel({ seat, users, presets }: Props) {
-  const [copied, setCopied] = useState(false)
   const label = seat?.name.trim() || '無名の席'
   const candidates = seat?.candidates.flatMap((candidate) => {
     const user = users.find((item) => item.id === candidate.userId)
@@ -27,6 +27,8 @@ export default function SeatOutputPanel({ seat, users, presets }: Props) {
     }
   }) : []
   const css = seat && cands.length > 0 ? generateSeatCss(seat.name, cands) : null
+  const { copied, failed, cssRef, onCopy } = useCopyCss(css)
+
   const warnings = candidates.flatMap(({ user, preset }, index) => {
     const userLabel = user.name || user.id
     const presetLabel = preset.name || '(無名プリセット)'
@@ -43,13 +45,6 @@ export default function SeatOutputPanel({ seat, users, presets }: Props) {
     }
     return warnings
   })
-
-  async function onCopy() {
-    if (!css) return
-    const ok = await copyText(css)
-    setCopied(ok)
-    if (ok) window.setTimeout(() => setCopied(false), 1500)
-  }
 
   return (
     <div className="panel">
@@ -78,7 +73,8 @@ export default function SeatOutputPanel({ seat, users, presets }: Props) {
               </button>
             </div>
           </div>
-          <textarea className="css-out" readOnly value={css} spellCheck={false} />
+          {failed && <CopyFailedHint />}
+          <textarea ref={cssRef} className="css-out" readOnly value={css} spellCheck={false} />
         </div>
       )}
       <ol className="paste-steps">

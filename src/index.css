@@ -936,6 +936,27 @@ button:disabled {
   color: var(--muted);
 }
 
+/* どのステップで編集していても見えるよう、画面の上に残す。 */
+.tab-conflict {
+  position: sticky;
+  top: 8px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--input-bg);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+}
+
+.tab-conflict p {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
 /* ===== Output ===== */
 .modecards {
   display: grid;
