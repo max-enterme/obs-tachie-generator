@@ -17,7 +17,7 @@ export default function AppUserForm({ onAdd }: Props) {
 
   function submit() {
     setError('')
-    const cleanId = id.replace(/[^0-9]/g, '')
+    const cleanId = id.replace(/[０-９]/g, (digit) => digit.normalize('NFKC')).replace(/[^0-9]/g, '')
     if (!cleanId) {
       setError('Discord ユーザーID（数字）を入力してください。')
       return
