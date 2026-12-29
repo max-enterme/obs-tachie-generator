@@ -9,21 +9,22 @@ import type { Dimensions } from '../lib/image'
  * 使えるようにするために要る（出力CSSからは描画中の画像の実寸を参照できないので、測った数値を焼き込む）。
  */
 export function useImageNaturalSize(imageUrl: string | undefined): Dimensions | null {
-  const [size, setSize] = useState<Dimensions | null>(null)
+  const [measured, setMeasured] = useState<{ url: string; size: Dimensions } | null>(null)
 
   useEffect(() => {
     let alive = true
-    setSize(null)
+    setMeasured(null)
     if (!imageUrl) return
     measureNaturalSize(imageUrl).then((s) => {
-      if (alive) setSize(s)
+      if (alive && s) setMeasured({ url: imageUrl, size: s })
     })
     return () => {
       alive = false
     }
   }, [imageUrl])
 
-  return size
+  // 切り替え直後、effect が動く前にも旧画像の寸法で CSS を生成しない。
+  return measured && measured.url === imageUrl ? measured.size : null
 }
 
 /** 複数の画像URLの実サイズを測る。空URLと重複URLは測定しない。 */

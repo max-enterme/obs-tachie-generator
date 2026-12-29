@@ -52,13 +52,36 @@ function readAsDataUrl(file: Blob): Promise<string> {
   })
 }
 
-function loadImage(dataUrl: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+// 同じ描画で重なる寸法測定と切り抜き用の読み込みだけを共有する。
+// 次の操作では同じ URL の内容が変わることがあるので持ち越さない。
+const loading = new Map<string, Promise<HTMLImageElement>>()
+const IMAGE_TIMEOUT_MS = 8000
+
+export function loadImage(dataUrl: string, timeoutMs = IMAGE_TIMEOUT_MS): Promise<HTMLImageElement> {
+  const shared = timeoutMs === IMAGE_TIMEOUT_MS && loading.get(dataUrl)
+  if (shared) return shared
+  const result = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image()
-    img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('画像のデコードに失敗しました'))
+    const timer = setTimeout(() => {
+      img.onload = img.onerror = null
+      img.removeAttribute('src')
+      reject(new Error('画像の読み込みに失敗しました。'))
+    }, timeoutMs)
+    img.onload = () => {
+      clearTimeout(timer)
+      resolve(img)
+    }
+    img.onerror = () => {
+      clearTimeout(timer)
+      reject(new Error('画像のデコードに失敗しました'))
+    }
     img.src = dataUrl
   })
+  if (timeoutMs === IMAGE_TIMEOUT_MS) {
+    loading.set(dataUrl, result)
+    queueMicrotask(() => loading.delete(dataUrl))
+  }
+  return result
 }
 
 /**
@@ -70,14 +93,12 @@ function loadImage(dataUrl: string): Promise<HTMLImageElement> {
  */
 export async function measureNaturalSize(
   url: string,
-  timeoutMs = 8000,
+  timeoutMs = IMAGE_TIMEOUT_MS,
 ): Promise<Dimensions | null> {
   if (!url) return null
   try {
-    // 応答しないホストだと onload / onerror のどちらも来ないので、待ち続けない。
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), timeoutMs))
-    const img = await Promise.race([loadImage(url), timeout])
-    if (!img || !img.naturalWidth || !img.naturalHeight) return null
+    const img = await loadImage(url, timeoutMs)
+    if (!img.naturalWidth || !img.naturalHeight) return null
     return { width: img.naturalWidth, height: img.naturalHeight }
   } catch {
     return null
@@ -113,7 +134,10 @@ export async function resizeDataUri(
   const ctx = canvas.getContext('2d')
   if (!ctx) return dataUrl
   ctx.drawImage(img, 0, 0, target.width, target.height)
-  return canvas.toDataURL(mimeType, quality)
+  const resized = canvas.toDataURL(mimeType, quality)
+  // canvas の上限を超えると例外ではなく空の data URI が返る。
+  if (resized === 'data:,') throw new Error('画像の読み込みに失敗しました。')
+  return resized
 }
 
 /**
@@ -125,5 +149,7 @@ export async function fileToDataUri(
   options: ResizeOptions = {},
 ): Promise<string> {
   const original = await readAsDataUrl(file)
+  // 縮小しない場合も、画像として読めることを確かめてから保存済みの絵を差し替える。
+  if (!options.maxWidth || options.maxWidth <= 0) await loadImage(original)
   return resizeDataUri(original, options)
 }

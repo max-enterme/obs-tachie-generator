@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { computeResizeDimensions, isWithinSizeLimit, measureNaturalSize } from './image'
 
 describe('computeResizeDimensions', () => {
@@ -55,6 +55,32 @@ describe('isWithinSizeLimit', () => {
 })
 
 describe('measureNaturalSize', () => {
+  it('同じ画像の同時測定は一度だけ読み込み、後の測定には使い回さない', async () => {
+    const images: MockImage[] = []
+    class MockImage {
+      naturalWidth = 600
+      naturalHeight = 900
+      onload?: () => void
+      onerror?: () => void
+      constructor() { images.push(this) }
+    }
+    vi.stubGlobal('Image', MockImage)
+    try {
+      const url = 'data:image/png;base64,' + 'A'.repeat(1_500_000)
+      const pending = [measureNaturalSize(url), measureNaturalSize(url), measureNaturalSize(url)]
+      expect(images.length).toBe(1)
+      images[0].onload?.()
+      expect(await Promise.all(pending)).toEqual(Array(3).fill({ width: 600, height: 900 }))
+
+      const retry = measureNaturalSize(url)
+      expect(images.length).toBe(2)
+      images[1].onerror?.()
+      expect(await retry).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('空 URL は null', async () => {
     expect(await measureNaturalSize('')).toBe(null)
   })
