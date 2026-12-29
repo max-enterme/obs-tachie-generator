@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { droppedNameSettings, generateCss, tachieBoxSize, type NameSettingNeedingWidth } from '../lib/generateCss'
-import { copyText, cssFilename, downloadText } from '../lib/download'
+import { cssFilename, downloadText } from '../lib/download'
 import { presetToOptions, renderUser, type AppUser, type NameLabel, type Preset } from '../lib/types'
+import CopyFailedHint from './CopyFailedHint'
+import { useCopyCss } from './useCopyCss'
 
 interface Props {
   /** 作業中選択のユーザー（未選択なら null）。 */
@@ -27,8 +29,6 @@ function settingText(setting: NameSettingNeedingWidth, label: NameLabel): string
  * まとめ版は出さない（lib の `generateCombinedCss` は温存しているが UI からは呼ばない）。
  */
 export default function OutputPanel({ user, preset, imageNaturalWidth, imageNaturalHeight }: Props) {
-  const [copied, setCopied] = useState(false)
-
   const out = useMemo(() => {
     if (!user || !preset) return null
     const userLabel = user.name || user.id
@@ -43,6 +43,8 @@ export default function OutputPanel({ user, preset, imageNaturalWidth, imageNatu
     }
   }, [user, preset, imageNaturalWidth, imageNaturalHeight])
 
+  const { copied, failed, cssRef, onCopy } = useCopyCss(out?.css)
+
   // 行揃えや「立ち絵の幅いっぱい」の帯は箱幅が要る。幅未指定＋実測できずだと
   // 設定だけ残って出力から黙って消えるので、その状態を明示する。
   const dropped = preset
@@ -51,13 +53,6 @@ export default function OutputPanel({ user, preset, imageNaturalWidth, imageNatu
       )
     : []
   const mouthUnavailable = (preset?.mouthImageUrl ?? '').trim() !== '' && tachieBoxSize(preset?.width ?? undefined, imageNaturalWidth ?? undefined, imageNaturalHeight ?? undefined) === null
-
-  async function onCopy() {
-    if (!out) return
-    const ok = await copyText(out.css)
-    setCopied(ok)
-    if (ok) window.setTimeout(() => setCopied(false), 1500)
-  }
 
   return (
     <div className="panel">
@@ -88,7 +83,8 @@ export default function OutputPanel({ user, preset, imageNaturalWidth, imageNatu
               <button onClick={() => downloadText(out.filename, out.css)}>ダウンロード</button>
             </div>
           </div>
-          <textarea className="css-out" readOnly value={out.css} spellCheck={false} />
+          {failed && <CopyFailedHint />}
+          <textarea ref={cssRef} className="css-out" readOnly value={out.css} spellCheck={false} />
         </div>
       )}
 

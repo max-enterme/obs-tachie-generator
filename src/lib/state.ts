@@ -28,7 +28,7 @@ import {
  * UI 側で `newId()` を使う。
  */
 
-const STORAGE_KEY = 'obs-tachie-generator:v1'
+export const STORAGE_KEY = 'obs-tachie-generator:v1'
 
 function emptyState(): AppState {
   return { users: [], presets: [], pairings: [], selection: { ...EMPTY_SELECTION }, seats: [] }
@@ -242,9 +242,17 @@ export function normalizeState(raw: unknown): AppState {
   return { users, presets, pairings, selection, seats }
 }
 
-export function loadState(): AppState {
+/** 保存されている文字列をそのまま返す。別のタブが書き換えたかどうかを見比べるために使う。 */
+export function readSaved(): string | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    return localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function loadState(raw: string | null = readSaved()): AppState {
+  try {
     if (!raw) return emptyState()
     return normalizeState(JSON.parse(raw))
   } catch {
@@ -252,13 +260,28 @@ export function loadState(): AppState {
   }
 }
 
-export function saveState(state: AppState): boolean {
+/** 別のタブが、最後に見た内容（`seen`）から書き換えたか。保存が空なら、消して困る内容は無い。 */
+export function changedElsewhere(seen: string | null): boolean {
+  const now = readSaved()
+  return now !== null && now !== seen
+}
+
+/** 保存する文字列にする。同じ設定なら必ず同じ文字列になるよう、項目の順番を固定する。 */
+export function serializeState({ users, presets, pairings, selection, seats }: AppState): string {
+  return JSON.stringify({ users, presets, pairings, selection, seats })
+}
+
+export function writeSaved(raw: string): boolean {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    localStorage.setItem(STORAGE_KEY, raw)
     return true
   } catch {
     return false
   }
+}
+
+export function saveState(state: AppState): boolean {
+  return writeSaved(serializeState(state))
 }
 
 export function clearState(): void {

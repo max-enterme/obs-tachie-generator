@@ -9,7 +9,7 @@ import SeatOutputPanel from './ui/SeatOutputPanel'
 import TachiePreview from './ui/TachiePreview'
 import Stepper, { type StepDef } from './ui/Stepper'
 import { useImageNaturalSize } from './ui/useImageNaturalSize'
-import { loadState, saveState } from './lib/state'
+import { changedElsewhere, loadState, readSaved, serializeState, STORAGE_KEY, writeSaved } from './lib/state'
 import {
   makeDefaultPreset,
   makeDefaultSeat,
@@ -32,7 +32,8 @@ const STEPS: StepDef[] = [
 ]
 
 export default function App() {
-  const [initial] = useState(loadState)
+  const [initialRaw] = useState(readSaved)
+  const [initial] = useState(() => loadState(initialRaw))
   const [users, setUsers] = useState<AppUser[]>(initial.users)
   const [presets, setPresets] = useState<Preset[]>(initial.presets)
   const [pairings, setPairings] = useState<Pairing[]>(initial.pairings)
@@ -46,9 +47,23 @@ export default function App() {
 
   const lastSaved = useRef(initial)
   const [saveFailed, setSaveFailed] = useState(false)
+  // 最後にこのタブで読んだ・書いた内容。保存されている内容がこれと違えば、別のタブが書き換えている。
+  const seenRaw = useRef(initialRaw)
+  const [conflict, setConflict] = useState(false)
   function persist(next: AppState) {
-    const ok = saveState(next)
-    if (ok) lastSaved.current = next
+    // 画像を含む文字列化は時間がかかる。確認と書き込みの間に別のタブが割り込みにくいよう、先に済ませる。
+    const raw = serializeState(next)
+    if (changedElsewhere(seenRaw.current)) {
+      setConflict(true)
+      setSaveFailed(false)
+      return false
+    }
+    const ok = writeSaved(raw)
+    if (ok) {
+      lastSaved.current = next
+      seenRaw.current = raw
+      setConflict(false)
+    }
     setSaveFailed(!ok)
     return ok
   }
@@ -65,6 +80,19 @@ export default function App() {
     }
     persist({ users, presets, pairings, selection, seats })
   }, [users, presets, pairings, selection, seats])
+
+  // 編集を始める前に気づけるよう、別のタブが保存した時点で知らせる。
+  useEffect(() => {
+    function onStorage(e: StorageEvent) {
+      // 別のタブが元の内容に戻しても、このタブに保存していない変更が残りうるので、案内はここでは消さない。
+      if ((e.key === STORAGE_KEY || e.key === null) && changedElsewhere(seenRaw.current)) {
+        setConflict(true)
+        setSaveFailed(false)
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
 
   const focusedPreset = presets.find((p) => p.id === focusPresetId) ?? presets[0] ?? null
   const focusedSeat = seats.find((s) => s.id === focusSeatId) ?? seats[0] ?? null
@@ -258,6 +286,18 @@ export default function App() {
         </p>
       </header>
 
+      {conflict && (
+        <div className="tab-conflict" role="alert">
+          <p>
+            別のタブで設定が変わったため、このタブの変更は保存していません。
+            読み直すと別のタブの内容になり、このタブで保存されていない変更は消えます。
+          </p>
+          <button type="button" onClick={() => window.location.reload()}>
+            読み直す
+          </button>
+        </div>
+      )}
+
       <Stepper steps={STEPS} current={step} onJump={goto} />
 
       <div className="work">
@@ -332,6 +372,7 @@ export default function App() {
                 onSelectUser={selectUser}
                 onSelectPreset={selectPreset}
                 saveFailed={saveFailed}
+                conflict={conflict}
                 onSave={saveSelection}
                 onRecall={recallPairing}
                 onRemove={removePairing}
