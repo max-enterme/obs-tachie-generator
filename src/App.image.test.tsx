@@ -138,3 +138,28 @@ it('別のプリセットでも取り込んだ後に、最初の画像の読み�
   fireEvent.click(screen.getByRole('button', { name: /最初の絵/ }))
   expect(screen.queryByRole('alert')).toHaveTextContent('画像の読み込みに失敗しました。')
 })
+
+it.each(['接続中', '受信中'])('画像URLの%sに応答が途絶えても、元の立ち絵を残して再試行できる', async (stage) => {
+  openEditor()
+  fireEvent.click(screen.getByRole('button', { name: '画像URL' }))
+  fireEvent.change(screen.getByLabelText(/^画像URL/), { target: { value: 'https://example.invalid/image.png' } })
+  const apply = screen.getByRole('button', { name: '画像URLを反映' })
+  vi.useFakeTimers()
+  vi.stubGlobal('fetch', (_url: string, { signal }: RequestInit) => {
+    const wait = () => new Promise<never>((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))
+    })
+    return stage === '接続中' ? wait() : Promise.resolve({ ok: true, blob: wait })
+  })
+  try {
+    fireEvent.click(apply)
+    expect(apply).toBeDisabled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+    expect(apply).toBeEnabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('画像の読み込みに失敗しました。')
+    expect(loadState().presets[0].imageUrl).toBe('data:image/png;base64,AAAA')
+  } finally {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  }
+})
